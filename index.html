@@ -97,7 +97,7 @@
   .team.me { border-color:var(--accent); }
   .team.empty { color:var(--sub); border-style:dashed; }
   .tname { font-weight:700; display:flex; justify-content:space-between; gap:6px; align-items:center; }
-  .tpts { color:var(--accent); font-size:14px; font-weight:700; }
+  .tpts { color:var(--accent); font-size:14px; font-weight:700; white-space:nowrap; }
   .tmem { font-size:13px; padding:4px 0; border-top:1px solid var(--line); margin-top:6px; display:flex; justify-content:space-between; }
   .tmem.free { color:var(--sub); }
   .tctl { display:flex; gap:6px; margin-top:8px; }
@@ -158,6 +158,51 @@
   @keyframes fup { from { transform:translateY(24px); opacity:0; } to { transform:none; opacity:1; } }
   .fteam .tname { font-size:17px; margin-bottom:6px; }
   .fteam .fsum { margin-top:8px; font-size:13px; color:var(--sub); display:flex; justify-content:space-between; }
+
+  /* 입찰 기록 */
+  .bidhist { margin-top:14px; max-height:150px; overflow:auto; border-top:1px solid var(--line); padding-top:8px; }
+  .hrow { display:flex; justify-content:space-between; font-size:14px; padding:3px 0; color:var(--sub); }
+  .hrow:first-child { color:var(--text); font-weight:700; }
+  .hrow .hp { color:var(--accent); }
+  .hrow.new { animation:hrowin .45s ease-out; }
+  @keyframes hrowin { from { transform:translateY(-8px); opacity:0; background:rgba(245,184,61,.25); } to { transform:none; opacity:1; background:transparent; } }
+
+  /* 팀장 카드 추가 정보 */
+  .tier-b { display:inline-block; font-size:11px; padding:1px 7px; border-radius:10px; border:1px solid var(--tc); color:var(--tc); margin-left:6px; font-weight:700; vertical-align:middle; }
+  .pbar { height:5px; background:#2a2e37; border-radius:3px; margin:8px 0 4px; overflow:hidden; }
+  .pbar > div { height:100%; background:var(--accent); border-radius:3px; }
+  .tstate { display:flex; justify-content:space-between; align-items:center; font-size:12px; color:var(--sub); }
+  .pill { font-size:11px; padding:1px 8px; border-radius:10px; font-weight:700; }
+  .pill.top { background:var(--accent); color:#1a1a1a; }
+  .pill.can { background:rgba(76,195,138,.15); color:var(--ok); }
+  .pill.no { background:rgba(239,106,106,.12); color:var(--err); }
+  .pill.full { background:#2a2e37; color:var(--sub); }
+  .team.topbid { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+
+  /* 내 정보 */
+  .mycard { border-color:var(--accent); background:linear-gradient(135deg, rgba(245,184,61,.08), var(--card) 55%); }
+  .myhead { display:flex; justify-content:space-between; align-items:flex-end; gap:10px; }
+  .mypts { font-size:32px; font-weight:800; color:var(--accent); line-height:1; }
+  .mymem { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .mymem span { padding:5px 10px; border-radius:6px; background:var(--bg); border:1px solid var(--line); font-size:13px; }
+  .mymem span.free { color:var(--sub); border-style:dashed; }
+
+  /* 연결 상태 */
+  .conn { font-size:12px; padding:2px 10px; border-radius:12px; font-weight:700; margin-left:6px; }
+  .conn.on { background:rgba(76,195,138,.15); color:var(--ok); }
+  .conn.off { background:rgba(239,106,106,.18); color:var(--err); animation:blink 1s steps(2) infinite; }
+  .netbar { position:fixed; left:0; right:0; top:0; z-index:120; padding:8px; text-align:center; background:var(--err); color:#fff; font-weight:700; }
+
+  /* 방송 화면 모드 */
+  .bc-exit { display:none; position:fixed; right:12px; top:12px; z-index:70; opacity:.08; transition:opacity .2s; }
+  .bc-exit:hover { opacity:1; }
+  body.broadcast .bc-exit { display:block; }
+  body.broadcast #leftCol, body.broadcast #hostCtl, body.broadcast #manage, body.broadcast .sound,
+  body.broadcast .bidbtns, body.broadcast #bidInfo, body.broadcast #myCard, body.broadcast .tctl, body.broadcast .rolebox { display:none !important; }
+  body.broadcast .layout { grid-template-columns:minmax(0,1fr) 300px; max-width:none; }
+  body.broadcast h1#rTitle { font-size:30px; }
+  body.broadcast .price { font-size:60px; }
+  body.broadcast .bidhist { max-height:260px; }
 </style>
 </head>
 <body>
@@ -166,7 +211,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-import { getDatabase, ref, set, get, push, update, runTransaction, onValue, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
+import { getDatabase, ref, set, get, push, update, runTransaction, onValue, onDisconnect, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
 
 // ===== Firebase 설정 =====
 const firebaseConfig = {
@@ -237,7 +282,7 @@ TIERS.forEach((t) => { const i = new Image(); i.src = tierImg(t); });
 // ===== 효과음 =====
 const SFX = {};
 // sold.mp3(낙찰)는 파일을 받으면 assets/sfx/에 넣기만 하면 재생됩니다. 없으면 조용히 건너뜁니다.
-["shuffle", "draw", "land", "flip1", "flip2", "reveal", "coin", "join", "unsold", "sold"].forEach((k) => {
+["shuffle", "draw", "land", "flip1", "flip2", "reveal", "coin", "join", "unsold", "sold", "tick", "bidbtn", "btn", "outbid"].forEach((k) => {
   const a = new Audio(`assets/sfx/${k}.mp3`); a.preload = "auto";
   a.addEventListener("error", () => { a._missing = true; });
   SFX[k] = a;
@@ -279,7 +324,11 @@ let finalShownFor = null;
 const counters = {};
 const showVal = (key, fallback) => (counters[key] ? counters[key].val : fallback);
 function paintCount(key) {
-  document.querySelectorAll(`[data-count="${key}"]`).forEach((el) => (el.textContent = fmt(counters[key].val)));
+  const v = counters[key].val;
+  document.querySelectorAll(`[data-count="${key}"]`).forEach((el) => (el.textContent = fmt(v)));
+  document.querySelectorAll(`[data-bar="${key}"]`).forEach((el) => {
+    el.style.width = Math.max(0, Math.min(100, (v / (Number(el.dataset.base) || 1)) * 100)) + "%";
+  });
 }
 function countTo(key, target, dur = 600, delay = 0) {
   let c = counters[key];
@@ -447,6 +496,7 @@ async function loadMyRooms() {
 }
 
 function leaveRoomState() {
+  if (room && room.host === uid) goOffline(roomId);
   if (unsubscribe) { unsubscribe(); unsubscribe = null; }
   room = null; roomId = null; hostCodes = null; finalizingKey = null; stageKey = null;
   prevRoom = null; arriving = null;
@@ -486,6 +536,8 @@ function renderSetup() {
         <input id="sStep2" type="number" min="1" value="50">
         <input id="sStep3" type="number" min="1" value="100">
       </div>
+      <label>팀장 정보 (선택, 한 줄에 한 명)</label>
+      <textarea id="sCapInfo" style="min-height:80px" placeholder="닉네임 | 티어 | 시작 포인트&#10;예) 참참붕어빵 | 이터니티 | 800&#10;팀장이 같은 닉네임으로 입장하면 티어가 표시되고 포인트가 자동으로 설정됩니다. 포인트를 비우면 기본 포인트를 씁니다."></textarea>
       <label>매물 목록 (한 줄에 한 명)</label>
       <textarea id="sItems" placeholder="구글 시트에서 [닉네임 | 티어 | 선호실험체 | 자기소개] 열을 복사해 붙여넣거나,&#10;닉네임 | 티어 | 선호실험체 | 자기소개 형식으로 한 줄씩 적으세요.&#10;(닉네임만 적어도 됩니다. 티어가 없으면 언랭 카드로 나옵니다)"></textarea>
       <div class="row" style="margin-top:14px">
@@ -510,6 +562,11 @@ async function onCreate() {
   const startPrice = intVal("sStartPrice");
   const steps = [intVal("sStep1"), intVal("sStep2"), intVal("sStep3")];
   const items = parseItems($("sItems").value);
+  const captainInfo = $("sCapInfo").value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+    const p = (l.includes("\t") ? l.split("\t") : l.split("|")).map((x) => x.trim());
+    const pts = parseInt(p[2], 10);
+    return { name: p[0].slice(0, 20), tier: (p[1] || "").slice(0, 20), points: pts >= 0 ? pts : -1 };
+  }).filter((x) => x.name && x.name !== "닉네임");
 
   if (!(captainCount >= 2 && captainCount <= 12)) return setMsg("팀장 수는 2~12 사이로 입력하세요.");
   if (!(startPoints >= 0)) return setMsg("기본 포인트를 확인하세요.");
@@ -528,7 +585,7 @@ async function onCreate() {
     await set(ref(db, `rooms/${id}`), {
       host: uid,
       createdAt: serverTimestamp(),
-      settings: { title, captainCount, startPoints, teamSize, timerSec, startPrice, steps },
+      settings: { title, captainCount, startPoints, teamSize, timerSec, startPrice, steps, captainInfo },
       seats,
       items,
       auction: { phase: "idle" },
@@ -561,6 +618,11 @@ async function onJoin() {
   if (!name) return setMsg("닉네임을 입력하세요.");
   const btn = $("btnJoin");
   btn.disabled = true;
+  await joinWith(code, name);
+  if ($("btnJoin")) $("btnJoin").disabled = false;
+}
+
+async function joinWith(code, name) {
   try {
     const cs = await get(ref(db, `codes/${code}`));
     if (!cs.exists()) return setMsg("존재하지 않는 코드입니다.");
@@ -602,8 +664,6 @@ async function onJoin() {
   } catch (e) {
     console.error(e);
     setMsg("입장에 실패했습니다: " + (e.code || e.message));
-  } finally {
-    if ($("btnJoin")) $("btnJoin").disabled = false;
   }
 }
 
@@ -646,14 +706,16 @@ function buildSkeleton() {
     </aside>
     <main>
       <div class="topbar">
-        <div><h1 id="rTitle"></h1><div class="sub">내 역할 <span class="badge" id="rRole"></span></div></div>
+        <div><h1 id="rTitle"></h1><div class="sub"><span class="rolebox">내 역할 <span class="badge" id="rRole"></span></span><span class="conn" id="connPill" style="display:none"></span></div></div>
         <div class="sound">
           <button id="btnSound"></button>
           <input id="vol" type="range" min="0" max="1" step="0.05">
+          <button data-act="bcast">방송 화면</button>
           <button data-act="leave">나가기</button>
         </div>
       </div>
       <div class="card"><div class="stage"><div class="cardzone" id="cardZone"></div><div class="bidpanel" id="bidPanel"></div></div></div>
+      <div id="myCard"></div>
       <div id="hostCtl"></div>
       <div class="card"><h2 id="teamTitle"></h2><div class="teams" id="teams"></div></div>
       <div class="card"><h2>매물 현황</h2><div class="sub" id="itemStat" style="margin-bottom:8px"></div><div class="items" id="items"></div></div>
@@ -663,6 +725,7 @@ function buildSkeleton() {
       <h2>최근 결과</h2>
       <div id="logs"></div>
     </aside>
+    <button class="bc-exit" data-act="bcast">방송 화면 끄기</button>
   </div>`;
   const vol = $("vol");
   vol.value = volume;
@@ -707,7 +770,10 @@ function renderRoom() {
   if (ev.bid) {
     markFx("team_" + ev.bid.bidder, 600);
     playSfx("coin", true);
-    if (ev.bid.prevBidder === uid && ev.bid.bidder !== uid) toast(`추월당했습니다! ${a.bidderName}님이 ${fmt(a.price)} P 입찰`);
+    if (ev.bid.prevBidder === uid && ev.bid.bidder !== uid) {
+      toast(`추월당했습니다! ${a.bidderName}님이 ${fmt(a.price)} P 입찰`);
+      playSfx("outbid", true);
+    }
   }
   if (ev.ended && ev.ended.result === "sold" && ev.ended.winner) {
     arriving = { itemId: ev.ended.itemId, winner: ev.ended.winner };
@@ -717,6 +783,8 @@ function renderRoom() {
   // 헤더
   $("rTitle").textContent = s.title;
   $("rRole").textContent = ROLE_LABEL[myRole] || "-";
+  updateConn();
+  if (isHost) { goOnline(); applyCaptainPresets(s); }
 
   // 관전자 목록 (왼쪽)
   const specs = Object.entries(members).filter(([, m]) => m.role === "spectator")
@@ -770,8 +838,21 @@ function renderRoom() {
         <button class="small danger" data-act="kick" data-uid="${esc(cid)}" ${bidding || (c.teamCount || 0) > 0 ? "disabled" : ""}>내보내기</button>
       </div>` : "";
     const fxCls = fxOn("team_" + cid) ? (ev.newCaptains && ev.newCaptains.has(cid) || fxMarks["team_" + cid].dur === 900 ? " joined" : " pulse") : "";
-    return `<div class="team ${cid === uid ? "me" : ""}${fxCls}" data-team="${esc(cid)}" style="${fxs("team_" + cid)}">
-      <div class="tname"><span>${k}. ${esc(c.name)}</span><span class="tpts${fxc("pts_" + cid, "down")}" style="${fxs("pts_" + cid)}"><span data-count="pts_${esc(cid)}">${fmt(showVal("pts_" + cid, c.points))}</span> P</span></div>${slots}${ctl}</div>`;
+    const info = capInfo(s, c.name);
+    const tier = info && info.tier ? TIERS[tierIndex(info.tier)] : null;
+    const full = (c.teamCount || 0) >= s.teamSize;
+    let pill = "";
+    if (bidding) {
+      if (a.bidder === cid) pill = `<span class="pill top">최고 입찰</span>`;
+      else if (full) pill = `<span class="pill full">팀 완성</span>`;
+      else if (c.points >= a.price + Math.min(...s.steps)) pill = `<span class="pill can">입찰 가능</span>`;
+      else pill = `<span class="pill no">포인트 부족</span>`;
+    } else if (full) pill = `<span class="pill full">팀 완성</span>`;
+    const base = c.base || s.startPoints || 1;
+    return `<div class="team ${cid === uid ? "me" : ""}${bidding && a.bidder === cid ? " topbid" : ""}${fxCls}" data-team="${esc(cid)}" style="${fxs("team_" + cid)}">
+      <div class="tname"><span>${k}. ${esc(c.name)}${tier ? `<span class="tier-b" style="--tc:${tier.color}">${esc(info.tier)}</span>` : ""}</span><span class="tpts${fxc("pts_" + cid, "down")}" style="${fxs("pts_" + cid)}"><span data-count="pts_${esc(cid)}">${fmt(showVal("pts_" + cid, c.points))}</span> P</span></div>
+      <div class="pbar"><div data-bar="pts_${esc(cid)}" data-base="${base}" style="width:${Math.max(0, Math.min(100, (showVal("pts_" + cid, c.points) / base) * 100))}%"></div></div>
+      <div class="tstate"><span>팀원 ${c.teamCount || 0}/${s.teamSize}</span>${pill}</div>${slots}${ctl}</div>`;
   }).join("");
   // 포인트 숫자 모션 (낙찰된 팀장은 카드가 도착한 뒤에 줄어듦)
   Object.entries(captains).forEach(([cid, c]) => {
@@ -780,6 +861,26 @@ function renderRoom() {
     if (before !== undefined && before !== c.points) markFx("pts_" + cid, 800);
     countTo("pts_" + cid, c.points, 700);
   });
+
+  // 내 정보 (팀장만)
+  const me = captains[uid];
+  if (myRole === "captain" && me) {
+    const myTeam = Object.values(me.team || {});
+    const info = capInfo(s, me.name);
+    const tier = info && info.tier ? TIERS[tierIndex(info.tier)] : null;
+    const base = me.base || s.startPoints || 1;
+    $("myCard").innerHTML = `
+      <div class="card mycard">
+        <div class="myhead">
+          <div><div class="sub">내 팀</div><b style="font-size:18px">${esc(me.name)}</b>${tier ? `<span class="tier-b" style="--tc:${tier.color}">${esc(info.tier)}</span>` : ""}</div>
+          <div style="text-align:right"><div class="sub">남은 포인트</div><div class="mypts"><span data-count="pts_${esc(uid)}">${fmt(showVal("pts_" + uid, me.points))}</span> P</div></div>
+        </div>
+        <div class="pbar"><div data-bar="pts_${esc(uid)}" data-base="${base}" style="width:${Math.max(0, Math.min(100, (showVal("pts_" + uid, me.points) / base) * 100))}%"></div></div>
+        <div class="mymem">${Array.from({ length: s.teamSize }, (_, i) => myTeam[i]
+          ? `<span>${esc(myTeam[i].name)} · ${fmt(myTeam[i].price)} P</span>`
+          : `<span class="free">빈 자리</span>`).join("")}</div>
+      </div>`;
+  } else $("myCard").innerHTML = "";
 
   // 매물 현황
   $("itemStat").textContent = `대기 ${waiting.length} · 낙찰 ${items.filter((i) => i.status === "sold").length} · 유찰 ${unsold.length}`;
@@ -805,6 +906,9 @@ function renderRoom() {
           <div class="codebox"><div><div class="sub">팀장용</div><div class="code blur">${esc(hostCodes.captainCode)}</div></div><button data-copy="${esc(hostCodes.captainCode)}">복사</button></div>
           <div class="codebox"><div><div class="sub">관전용</div><div class="code blur">${esc(hostCodes.spectatorCode)}</div></div><button data-copy="${esc(hostCodes.spectatorCode)}">복사</button></div>
         </div>
+        <h2 style="margin-top:22px">방송용 화면 주소</h2>
+        <div class="sub">OBS 브라우저 소스에 넣으면 관전자로 자동 입장해서 방송용 화면(버튼 없이 카드·가격·팀 현황만)이 나옵니다. 너비 1920, 높이 1080을 권장합니다.</div>
+        <div class="codebox"><div><div class="code blur" style="font-size:13px;letter-spacing:0;word-break:break-all">${esc(broadcastUrl())}</div></div><button data-copy="${esc(broadcastUrl())}">복사</button></div>
         <h2 style="margin-top:22px">구글 시트 연동</h2>
         <div class="sub">낙찰·유찰·재경매 때마다 시트의 '경매 매물 현황'과 '게임 현황'에 자동으로 반영합니다. 이 컴퓨터(진행자 브라우저)에만 저장됩니다.</div>
         <label>웹 앱 URL</label>
@@ -1154,10 +1258,17 @@ function renderBidPanel(s, a, items, myRole, ev = {}) {
         <div class="timertext" id="timerText"></div>
         ${myRole === "captain" ? `
           <div class="bidbtns">${s.steps.map((st) => `<button class="primary" data-act="bid" data-step="${st}">+${fmt(st)}</button>`).join("")}</div>
-          <div class="sub" style="margin-top:8px" id="bidInfo"></div>` : ""}`;
+          <div class="sub" style="margin-top:8px" id="bidInfo"></div>` : ""}
+        <div class="bidhist" id="bidHist"></div>`;
     }
     $("bidderLine").innerHTML = a.bidder ? `최고 입찰: <b style="color:var(--text)">${esc(a.bidderName)}</b>` : "아직 입찰이 없습니다";
     countTo(pkey, a.price, 550);
+    const hist = a.history ? Object.values(a.history) : [];
+    if (ev.bid) markFx(`hist_${a.nonce}_${hist.length}`, 450);
+    $("bidHist").innerHTML = hist.length
+      ? hist.map((h, i) => ({ h, n: i + 1 })).reverse().map(({ h, n }) =>
+          `<div class="hrow${fxc(`hist_${a.nonce}_${n}`, "new")}" style="${fxs(`hist_${a.nonce}_${n}`)}"><span>${n}. ${esc(h.n)}</span><span class="hp">${fmt(h.p)} P</span></div>`).join("")
+      : `<div class="hrow" style="color:var(--sub);font-weight:400">입찰 기록이 여기에 쌓입니다.</div>`;
     if (ev.bid) {
       replay($("priceBox"), "bump");
       replay($("bidderLine"), "flash");
@@ -1193,10 +1304,15 @@ function tick() {
 
   const tt = $("timerText");
   if (tt) {
-    tt.textContent = reveal ? "카드 공개 중..." : remain > 0 ? Math.ceil(remain / 1000) + "초" : "마감";
+    tt.textContent = reveal ? "카드 공개 중..." : remain > 0 ? Math.ceil(remain / 1000) + "초"
+      : room.hostOnline === false ? "마감 · 진행자 연결 대기 중" : "마감";
     tt.className = "timertext" + (!reveal && remain > 0 && remain <= 5000 ? " hot" : "");
   }
   $("timerBar")?.classList.toggle("hot", !reveal && remain > 0 && remain <= 5000);
+  if (!reveal && remain > 0 && remain <= 5000) {
+    const tk = a.nonce + ":" + a.endsAt + ":" + Math.ceil(remain / 1000);
+    if (lastTick !== tk) { lastTick = tk; playSfx("tick", true); }
+  }
   const fill = $("timerFill");
   if (fill) fill.style.width = reveal ? "100%" : Math.min(100, (remain / (s.timerSec * 1000)) * 100) + "%";
 
@@ -1315,7 +1431,7 @@ async function hostEditPoints(cid) {
   if (v === null) return;
   const n = parseInt(v, 10);
   if (!(n >= 0)) return alert("0 이상의 숫자를 입력하세요.");
-  await set(ref(db, `rooms/${roomId}/captains/${cid}/points`), n);
+  await update(ref(db), { [`rooms/${roomId}/captains/${cid}/points`]: n, [`rooms/${roomId}/captains/${cid}/base`]: n });
 }
 
 async function hostKick(cid) {
@@ -1346,6 +1462,9 @@ async function bid(step) {
       cur.bidder = uid;
       cur.bidderName = me.name;
       cur.endsAt = t + s.timerSec * 1000;
+      const hist = cur.history ? Object.values(cur.history) : [];
+      hist.push({ n: me.name, p: np });
+      cur.history = hist.slice(-40);
       return cur;
     });
   } catch (e) { console.error(e); }
@@ -1370,6 +1489,7 @@ $app.addEventListener("click", async (e) => {
     else if (act === "pts") await hostEditPoints(b.dataset.uid);
     else if (act === "kick") await hostKick(b.dataset.uid);
     else if (act === "final") showFinal();
+    else if (act === "bcast") setBroadcast(!document.body.classList.contains("broadcast"));
     else if (act === "hooksave") { saveHook(); setMsg("저장했습니다.", "ok", "hookMsg"); }
     else if (act === "hooktest") await testHook();
     else if (act === "hooksync") { saveHook(); await sendSheet(true); }
@@ -1380,6 +1500,81 @@ $app.addEventListener("click", async (e) => {
   }
 });
 
+// ===== 팀장 정보 (방 설정의 '팀장 정보') =====
+const normName = (x) => String(x || "").replace(/\s/g, "").toLowerCase();
+function capInfo(s, name) {
+  const list = (room && room.settings && room.settings.captainInfo) ? Object.values(room.settings.captainInfo) : [];
+  return list.find((x) => normName(x.name) === normName(name)) || null;
+}
+// 진행자 화면: 팀장이 들어오면 미리 적어 둔 시작 포인트를 자동 적용
+function applyCaptainPresets(s) {
+  if (!room || (room.auction || {}).phase === "bidding") return;
+  const up = {};
+  Object.entries(room.captains || {}).forEach(([cid, c]) => {
+    if (c.presetDone || (c.teamCount || 0) > 0) return;
+    const info = capInfo(s, c.name);
+    if (!info || !(info.points >= 0)) return;
+    up[`rooms/${roomId}/captains/${cid}/points`] = info.points;
+    up[`rooms/${roomId}/captains/${cid}/base`] = info.points;
+    up[`rooms/${roomId}/captains/${cid}/presetDone`] = true;
+  });
+  if (Object.keys(up).length) update(ref(db), up).catch((e) => console.error(e));
+}
+
+// ===== 연결 상태 =====
+let connected = true;
+let onlineFor = null;
+let lastTick = null;
+function goOnline() {
+  if (!roomId || onlineFor === roomId || !connected) return;
+  onlineFor = roomId;
+  const r = ref(db, `rooms/${roomId}/hostOnline`);
+  onDisconnect(r).set(false).then(() => set(r, true)).catch((e) => console.error(e));
+}
+function goOffline(id) {
+  if (!id || onlineFor !== id) return;
+  onlineFor = null;
+  const r = ref(db, `rooms/${id}/hostOnline`);
+  onDisconnect(r).cancel().catch(() => {});
+  set(r, false).catch(() => {});
+}
+function updateConn() {
+  let bar = document.querySelector(".netbar");
+  if (!connected) {
+    if (!bar) { bar = document.createElement("div"); bar.className = "netbar"; document.body.appendChild(bar); }
+    bar.textContent = "인터넷 연결이 끊겼습니다. 다시 연결하는 중...";
+  } else if (bar) bar.remove();
+  const pill = $("connPill");
+  if (!pill || !room) return;
+  if (room.host === uid) {
+    pill.style.display = "";
+    pill.className = "conn " + (connected ? "on" : "off");
+    pill.textContent = connected ? "연결됨" : "연결 끊김";
+  } else if (room.hostOnline === undefined) {
+    pill.style.display = "none";
+  } else {
+    pill.style.display = "";
+    pill.className = "conn " + (room.hostOnline ? "on" : "off");
+    pill.textContent = room.hostOnline ? "진행자 연결됨" : "진행자 연결 끊김";
+  }
+}
+
+// ===== 방송 화면 =====
+function setBroadcast(on) {
+  document.body.classList.toggle("broadcast", on);
+}
+function broadcastUrl() {
+  if (!hostCodes) return "";
+  return `${location.origin}${location.pathname}?code=${hostCodes.spectatorCode}&name=${encodeURIComponent("방송화면")}&view=broadcast&user=obs`;
+}
+
+// ===== 버튼 소리 (누른 사람에게만) =====
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b || b.disabled) return;
+  playSfx(b.dataset.act === "bid" ? "bidbtn" : "btn", true);
+}, true);
+
 // ===== 시작 =====
 (async function start() {
   try {
@@ -1389,6 +1584,24 @@ $app.addEventListener("click", async (e) => {
     return;
   }
   onValue(ref(db, ".info/serverTimeOffset"), (s) => { offset = s.val() || 0; });
+  onValue(ref(db, ".info/connected"), (s) => {
+    connected = !!s.val();
+    if (!connected) onlineFor = null;          // 다시 연결되면 진행자 상태를 새로 등록
+    updateConn();
+    if (connected && room && room.host === uid) goOnline();
+  });
+  const q = new URLSearchParams(location.search);
+  if (q.get("view") === "broadcast") setBroadcast(true);
+  const autoCode = (q.get("code") || "").toUpperCase(), autoName = q.get("name");
+  if (autoCode && autoName) {
+    const cs = await get(ref(db, `codes/${autoCode}`)).catch(() => null);
+    if (cs && cs.exists()) {
+      const m = await get(ref(db, `rooms/${cs.val().room}/members/${uid}`)).catch(() => null);
+      if (m && m.exists()) return enterRoom(cs.val().room);
+      renderHome();
+      return joinWith(autoCode, autoName);
+    }
+  }
   const last = localStorage.getItem(LAST_KEY);
   if (last) {
     try { await get(ref(db, `rooms/${last}/members/${uid}`)).then((m) => { if (!m.exists()) throw 0; }); return enterRoom(last); } catch (e) {}
