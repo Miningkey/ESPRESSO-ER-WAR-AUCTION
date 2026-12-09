@@ -8,33 +8,78 @@
   :root { --bg:#14161a; --card:#1e2128; --line:#2f343e; --text:#e8eaed; --sub:#9aa0aa; --accent:#f5b83d; --ok:#4cc38a; --err:#ef6a6a; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif; }
-  #app { max-width:760px; margin:0 auto; padding:24px 16px 80px; }
+  #app { max-width:900px; margin:0 auto; padding:24px 16px 80px; }
   h1 { font-size:24px; margin:8px 0 4px; }
   h2 { font-size:17px; margin:0 0 12px; }
   .sub { color:var(--sub); font-size:14px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-top:16px; }
   label { display:block; font-size:13px; color:var(--sub); margin:12px 0 4px; }
   input, textarea { width:100%; padding:10px 12px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; font-size:15px; font-family:inherit; }
-  textarea { min-height:110px; resize:vertical; }
+  textarea { min-height:130px; resize:vertical; }
   input:focus, textarea:focus { outline:none; border-color:var(--accent); }
   button { padding:10px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:15px; cursor:pointer; font-family:inherit; }
   button.primary { background:var(--accent); color:#1a1a1a; border-color:var(--accent); font-weight:700; }
-  button:disabled { opacity:.5; cursor:default; }
+  button.danger { border-color:var(--err); color:var(--err); }
+  button:disabled { opacity:.4; cursor:default; }
   .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
-  .row > * { flex:1; min-width:120px; }
+  .row > * { flex:1; min-width:110px; }
   .msg { margin-top:12px; font-size:14px; min-height:20px; }
   .msg.err { color:var(--err); } .msg.ok { color:var(--ok); }
   .badge { display:inline-block; padding:2px 10px; border-radius:20px; font-size:12px; background:var(--accent); color:#1a1a1a; font-weight:700; }
-  .code { font-family:Consolas,monospace; font-size:26px; letter-spacing:4px; color:var(--accent); }
-  .codebox { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px; border:1px dashed var(--line); border-radius:8px; margin-top:8px; }
+  .code { font-family:Consolas,monospace; font-size:24px; letter-spacing:4px; color:var(--accent); }
+  .codebox { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px; border:1px dashed var(--line); border-radius:8px; margin-top:8px; }
   .codebox > div:first-child { flex:1; }
-  .slot { display:flex; justify-content:space-between; padding:10px 12px; border-bottom:1px solid var(--line); }
-  .slot:last-child { border-bottom:none; }
-  .slot.empty { color:var(--sub); }
-  .items { display:flex; flex-wrap:wrap; gap:6px; }
-  .chip { padding:4px 10px; border-radius:6px; background:var(--bg); border:1px solid var(--line); font-size:13px; }
   .roomrow { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
   .roomrow:last-child { border-bottom:none; }
+
+  /* 경매 무대 */
+  .stage { display:flex; gap:22px; flex-wrap:wrap; align-items:flex-start; }
+  .flipper { perspective:1100px; width:230px; height:310px; flex:none; margin:0 auto; }
+  .flip-inner { position:relative; width:100%; height:100%; transform-style:preserve-3d; }
+  .flip-inner.anim { animation:flipin 3s ease both; }
+  .flip-inner.done { transform:rotateY(180deg); }
+  .face { position:absolute; inset:0; backface-visibility:hidden; -webkit-backface-visibility:hidden; border-radius:14px; border:1px solid var(--line); }
+  .face.back { background:repeating-linear-gradient(45deg,#232733,#232733 10px,#1b1e27 10px,#1b1e27 20px); display:flex; align-items:center; justify-content:center; font-size:64px; color:var(--accent); font-weight:800; }
+  .face.front { transform:rotateY(180deg); background:#f3f1ea; color:#1d1d1d; padding:18px; display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+  @keyframes flipin {
+    0%   { transform:rotateY(0) rotateZ(0); }
+    10%  { transform:rotateY(0) rotateZ(-4deg); }
+    20%  { transform:rotateY(0) rotateZ(4deg); }
+    30%  { transform:rotateY(0) rotateZ(-4deg); }
+    40%  { transform:rotateY(0) rotateZ(4deg); }
+    55%  { transform:rotateY(0) rotateZ(0); }
+    85%,100% { transform:rotateY(180deg) rotateZ(0); }
+  }
+  .ptier { align-self:flex-start; padding:2px 10px; border-radius:20px; font-size:12px; font-weight:700; color:#fff; background:#777; }
+  .ptier.t-plat { background:#2fa89c; } .ptier.t-dia { background:#4a86e8; } .ptier.t-meteo { background:#9b59d0; }
+  .pname { font-size:24px; font-weight:800; word-break:break-all; }
+  .pline { font-size:14px; } .pline b { color:#777; margin-right:4px; }
+  .pintro { font-size:14px; color:#444; line-height:1.5; overflow:hidden; }
+  .bidpanel { flex:1; min-width:240px; }
+  .price { font-size:44px; font-weight:800; color:var(--accent); line-height:1.1; }
+  .bidder { font-size:15px; color:var(--sub); min-height:22px; margin-top:4px; }
+  .timerbar { height:10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; margin-top:16px; overflow:hidden; }
+  #timerFill { height:100%; width:100%; background:var(--accent); }
+  .timertext { font-size:22px; font-weight:700; margin-top:8px; }
+  .timertext.hot { color:var(--err); }
+  .bidbtns { display:flex; gap:8px; margin-top:16px; flex-wrap:wrap; }
+  .bidbtns button { flex:1; font-size:18px; font-weight:700; padding:14px 8px; }
+  .result { padding:14px; border-radius:10px; background:var(--bg); border:1px solid var(--line); margin-bottom:12px; font-size:16px; }
+  .idle { text-align:center; padding:30px 10px; color:var(--sub); }
+
+  .teams { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; }
+  .team { border:1px solid var(--line); border-radius:10px; padding:12px; background:var(--bg); }
+  .team.me { border-color:var(--accent); }
+  .team.empty { color:var(--sub); border-style:dashed; }
+  .tname { font-weight:700; display:flex; justify-content:space-between; gap:6px; }
+  .tpts { color:var(--accent); font-size:14px; font-weight:700; }
+  .tmem { font-size:13px; padding:4px 0; border-top:1px solid var(--line); margin-top:6px; display:flex; justify-content:space-between; }
+  .tmem.free { color:var(--sub); }
+  .items { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { padding:4px 10px; border-radius:6px; background:var(--bg); border:1px solid var(--line); font-size:13px; }
+  .chip.sold { opacity:.5; text-decoration:line-through; }
+  .chip.unsold { border-color:var(--err); color:var(--err); }
+  .loglist { font-size:14px; line-height:1.9; }
 </style>
 </head>
 <body>
@@ -43,13 +88,12 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-import { getDatabase, ref, set, get, push, onValue, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
+import { getDatabase, ref, set, get, push, update, runTransaction, onValue, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
 
 // ===== Firebase 설정 =====
 const firebaseConfig = {
   apiKey: "AIzaSyBUkKzPw7cBv0xLRJl50YrCdrS2k-WsGVM",
   authDomain: "espresso-er-war-auction.firebaseapp.com",
-  // 아래 주소가 콘솔 Realtime Database 화면 위쪽 주소와 같은지 확인하세요
   databaseURL: "https://espresso-er-war-auction-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "espresso-er-war-auction",
   storageBucket: "espresso-er-war-auction.firebasestorage.app",
@@ -66,38 +110,71 @@ const auth = getAuth(app);
 const db = getDatabase(app);
 const $app = document.getElementById("app");
 
+const REVEAL_MS = 3000; // 카드 뒤집기 연출 시간 (이 동안은 입찰 불가)
+
 let uid = null;
 let unsubscribe = null;
+let room = null;
+let roomId = null;
+let hostCodes = null;
+let offset = 0;                 // 서버 시계와 내 시계의 차이
+let finalizingKey = null;
+const now = () => Date.now() + offset;
 
 // ===== 유틸 =====
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
-const CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 헷갈리는 0/O, 1/I 제외
+const CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const genCode = (n = 6) => Array.from({ length: n }, () => CHARS[Math.floor(Math.random() * CHARS.length)]).join("");
-const setMsg = (text, type = "err") => {
-  const el = document.getElementById("msg");
+const fmt = (n) => Number(n).toLocaleString();
+const setMsg = (text, type = "err", id = "msg") => {
+  const el = document.getElementById(id);
   if (el) { el.textContent = text; el.className = "msg " + type; }
 };
 const ROLE_LABEL = { host: "진행자", captain: "팀장", spectator: "관전자" };
+const tierClass = (t = "") => t.includes("플래") ? "t-plat" : t.includes("다이") ? "t-dia" : t.includes("메테") ? "t-meteo" : "";
 
 function ensureAuth() {
   return new Promise((resolve, reject) => {
-    onAuthStateChanged(auth, (user) => {
-      if (user) { uid = user.uid; resolve(user); }
-    });
+    onAuthStateChanged(auth, (user) => { if (user) { uid = user.uid; resolve(user); } });
     if (!auth.currentUser) signInAnonymously(auth).catch(reject);
   });
 }
 
-// ===== 화면: 홈 =====
-async function renderHome(notice) {
-  if (unsubscribe) { unsubscribe(); unsubscribe = null; }
-  localStorage.removeItem(LAST_KEY);
+// 방 설정 읽기 (옛날 방에 값이 없어도 기본값으로 동작)
+function cfg(s) {
+  return {
+    title: s.title, captainCount: s.captainCount, startPoints: s.startPoints,
+    timerSec: s.timerSec || 20, startPrice: s.startPrice || 0,
+    steps: s.steps || [10, 50, 100], teamSize: s.teamSize || 2,
+  };
+}
 
+// 시트에서 복사한 줄(탭 구분) 또는 "닉네임 | 티어 | 선호 | 소개" 형식을 읽음
+function parseItems(text) {
+  const items = {};
+  let n = 0;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    const parts = (line.includes("\t") ? line.split("\t") : line.split("|")).map((p) => p.trim());
+    if (!parts[0] || parts[0] === "닉네임") continue; // 머리글 줄 무시
+    n++;
+    items["i" + String(n).padStart(3, "0")] = {
+      name: parts[0].slice(0, 30), tier: (parts[1] || "").slice(0, 20),
+      pref: (parts[2] || "").slice(0, 60), intro: (parts[3] || "").slice(0, 200),
+      status: "waiting",
+    };
+  }
+  return items;
+}
+
+// ===== 홈 =====
+async function renderHome(notice) {
+  leaveRoomState();
   let myRooms = [];
   try {
     const snap = await get(ref(db, `hostRooms/${uid}`));
     if (snap.exists()) myRooms = Object.entries(snap.val()).map(([id, v]) => ({ id, ...v }));
-  } catch (e) { /* 목록 실패는 무시 */ }
+  } catch (e) {}
 
   $app.innerHTML = `
     <h1>내전 경매</h1>
@@ -130,20 +207,36 @@ async function renderHome(notice) {
   document.querySelectorAll("[data-room]").forEach((b) => (b.onclick = () => enterRoom(b.dataset.room)));
 }
 
-// ===== 화면: 방 설정 =====
+function leaveRoomState() {
+  if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+  room = null; roomId = null; hostCodes = null; finalizingKey = null;
+  localStorage.removeItem(LAST_KEY);
+}
+
+// ===== 방 설정 =====
 function renderSetup() {
   $app.innerHTML = `
     <h1>방 만들기</h1>
-    <div class="sub">설정은 방을 만든 뒤에도 진행자가 수정할 수 있게 확장할 예정입니다.</div>
     <div class="card">
       <label>방 제목</label>
       <input id="sTitle" maxlength="30" value="내전 경매">
       <div class="row">
         <div><label>팀장 수 (2~12)</label><input id="sCaptains" type="number" min="2" max="12" value="8"></div>
         <div><label>팀장 시작 포인트</label><input id="sPoints" type="number" min="0" step="10" value="1000"></div>
+        <div><label>팀당 팀원 수 (팀장 제외)</label><input id="sTeamSize" type="number" min="1" max="10" value="2"></div>
       </div>
-      <label>매물 목록 (한 줄에 하나)</label>
-      <textarea id="sItems" placeholder="플레이어1&#10;플레이어2&#10;..."></textarea>
+      <div class="row">
+        <div><label>마지막 입찰 후 제한시간 (초)</label><input id="sTimer" type="number" min="5" max="120" value="20"></div>
+        <div><label>시작가</label><input id="sStartPrice" type="number" min="0" value="0"></div>
+      </div>
+      <label>입찰 단위 버튼 3개 (현재가에 더해지는 금액)</label>
+      <div class="row">
+        <input id="sStep1" type="number" min="1" value="10">
+        <input id="sStep2" type="number" min="1" value="50">
+        <input id="sStep3" type="number" min="1" value="100">
+      </div>
+      <label>매물 목록 (한 줄에 한 명)</label>
+      <textarea id="sItems" placeholder="구글 시트에서 [닉네임 | 티어 | 선호실험체 | 자기소개] 열을 복사해 붙여넣거나,&#10;닉네임 | 티어 | 선호실험체 | 자기소개 형식으로 한 줄씩 적으세요.&#10;(닉네임만 적어도 됩니다)"></textarea>
       <div class="row" style="margin-top:14px">
         <button id="btnBack">뒤로</button>
         <button class="primary" id="btnCreate">방 만들기</button>
@@ -155,37 +248,43 @@ function renderSetup() {
   document.getElementById("btnCreate").onclick = onCreate;
 }
 
-// ===== 방 만들기 =====
+const intVal = (id) => parseInt(document.getElementById(id).value, 10);
+
 async function onCreate() {
   const btn = document.getElementById("btnCreate");
   const title = document.getElementById("sTitle").value.trim() || "내전 경매";
-  const captainCount = parseInt(document.getElementById("sCaptains").value, 10);
-  const startPoints = parseInt(document.getElementById("sPoints").value, 10);
-  const itemNames = document.getElementById("sItems").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  const captainCount = intVal("sCaptains");
+  const startPoints = intVal("sPoints");
+  const teamSize = intVal("sTeamSize");
+  const timerSec = intVal("sTimer");
+  const startPrice = intVal("sStartPrice");
+  const steps = [intVal("sStep1"), intVal("sStep2"), intVal("sStep3")];
+  const items = parseItems(document.getElementById("sItems").value);
 
   if (!(captainCount >= 2 && captainCount <= 12)) return setMsg("팀장 수는 2~12 사이로 입력하세요.");
   if (!(startPoints >= 0)) return setMsg("시작 포인트를 확인하세요.");
+  if (!(teamSize >= 1 && teamSize <= 10)) return setMsg("팀원 수는 1~10 사이로 입력하세요.");
+  if (!(timerSec >= 5 && timerSec <= 120)) return setMsg("제한시간은 5~120초 사이로 입력하세요.");
+  if (!(startPrice >= 0)) return setMsg("시작가를 확인하세요.");
+  if (steps.some((v) => !(v >= 1))) return setMsg("입찰 단위는 1 이상의 숫자 3개를 입력하세요.");
+  if (Object.keys(items).length === 0) return setMsg("매물을 한 명 이상 입력하세요.");
 
   btn.disabled = true;
   setMsg("방을 만드는 중...", "ok");
   try {
-    const roomId = push(ref(db, "rooms")).key;
-    const items = {};
-    itemNames.forEach((name, i) => { items["i" + String(i + 1).padStart(3, "0")] = { name, status: "waiting" }; });
-
-    await set(ref(db, `rooms/${roomId}`), {
+    const id = push(ref(db, "rooms")).key;
+    await set(ref(db, `rooms/${id}`), {
       host: uid,
       createdAt: serverTimestamp(),
-      settings: { title, captainCount, startPoints },
+      settings: { title, captainCount, startPoints, teamSize, timerSec, startPrice, steps },
       items,
+      auction: { phase: "idle" },
       members: { [uid]: { role: "host" } },
     });
-
-    const captainCode = await registerCode(roomId, "captain");
-    const spectatorCode = await registerCode(roomId, "spectator");
-    await set(ref(db, `hostRooms/${uid}/${roomId}`), { title, captainCode, spectatorCode });
-
-    enterRoom(roomId);
+    const captainCode = await registerCode(id, "captain");
+    const spectatorCode = await registerCode(id, "spectator");
+    await set(ref(db, `hostRooms/${uid}/${id}`), { title, captainCode, spectatorCode });
+    enterRoom(id);
   } catch (e) {
     console.error(e);
     setMsg("방 생성에 실패했습니다: " + (e.code || e.message));
@@ -193,14 +292,10 @@ async function onCreate() {
   }
 }
 
-// 코드가 겹치면 다시 뽑아서 등록
-async function registerCode(roomId, role) {
+async function registerCode(id, role) {
   for (let i = 0; i < 8; i++) {
     const code = genCode(6);
-    try {
-      await set(ref(db, `codes/${code}`), { room: roomId, role });
-      return code;
-    } catch (e) { /* 이미 사용 중이면 재시도 */ }
+    try { await set(ref(db, `codes/${code}`), { room: id, role }); return code; } catch (e) {}
   }
   throw new Error("코드 생성 실패");
 }
@@ -210,105 +305,336 @@ async function onJoin() {
   const code = document.getElementById("joinCode").value.trim().toUpperCase();
   const name = document.getElementById("joinName").value.trim();
   if (code.length !== 6) return setMsg("6자리 코드를 입력하세요.");
-
   try {
     const cs = await get(ref(db, `codes/${code}`));
     if (!cs.exists()) return setMsg("존재하지 않는 코드입니다.");
-    const { room, role } = cs.val();
-
+    const { room: rid, role } = cs.val();
     if (role === "captain" && !name) return setMsg("팀장은 이름을 입력해야 합니다.");
 
-    // 이미 입장한 적이 있는지 확인
     let already = null;
     try {
-      const m = await get(ref(db, `rooms/${room}/members/${uid}`));
+      const m = await get(ref(db, `rooms/${rid}/members/${uid}`));
       if (m.exists()) already = m.val().role;
-    } catch (e) { /* 아직 멤버가 아니면 읽기가 거부됨 */ }
-
+    } catch (e) {}
     if (already && already !== role) return setMsg(`이 방에는 이미 ${ROLE_LABEL[already]}(으)로 입장했습니다.`);
-
-    if (!already) {
-      await set(ref(db, `rooms/${room}/members/${uid}`), { role, code });
-    }
+    if (!already) await set(ref(db, `rooms/${rid}/members/${uid}`), { role, code });
 
     if (role === "captain") {
-      const existing = await get(ref(db, `rooms/${room}/captains/${uid}`));
+      const existing = await get(ref(db, `rooms/${rid}/captains/${uid}`));
       if (!existing.exists()) {
-        const sp = (await get(ref(db, `rooms/${room}/settings/startPoints`))).val();
-        await set(ref(db, `rooms/${room}/captains/${uid}`), { name, points: sp });
+        const sp = (await get(ref(db, `rooms/${rid}/settings/startPoints`))).val();
+        await set(ref(db, `rooms/${rid}/captains/${uid}`), { name, points: sp, joinedAt: serverTimestamp() });
       }
     }
-    enterRoom(room);
+    enterRoom(rid);
   } catch (e) {
     console.error(e);
     setMsg("입장에 실패했습니다: " + (e.code || e.message));
   }
 }
 
-// ===== 로비 (실시간 구독) =====
-async function enterRoom(roomId) {
+// ===== 방 구독 =====
+async function enterRoom(id) {
   if (unsubscribe) { unsubscribe(); unsubscribe = null; }
-  localStorage.setItem(LAST_KEY, roomId);
-
-  let hostCodes = null;
-  const hr = await get(ref(db, `hostRooms/${uid}/${roomId}`)).catch(() => null);
+  roomId = id;
+  localStorage.setItem(LAST_KEY, id);
+  hostCodes = null;
+  const hr = await get(ref(db, `hostRooms/${uid}/${id}`)).catch(() => null);
   if (hr && hr.exists()) hostCodes = hr.val();
 
   unsubscribe = onValue(
-    ref(db, `rooms/${roomId}`),
+    ref(db, `rooms/${id}`),
     (snap) => {
       if (!snap.exists()) return renderHome("방이 존재하지 않습니다.");
-      renderLobby(roomId, snap.val(), hostCodes);
+      room = snap.val();
+      renderRoom();
     },
     () => renderHome("이 방에 접근할 수 없습니다.")
   );
 }
 
-function renderLobby(roomId, room, hostCodes) {
-  const members = room.members || {};
-  const myRole = members[uid]?.role;
-  const s = room.settings;
-  const captains = Object.values(room.captains || {});
-  const spectators = Object.values(members).filter((m) => m.role === "spectator").length;
-  const items = Object.values(room.items || {});
+// ===== 방 화면 =====
+function stageHtml(s, a, items, myRole) {
+  const byId = (id) => items.find((i) => i.id === id);
 
-  const slots = Array.from({ length: s.captainCount }, (_, i) => captains[i]);
+  if (a.phase === "bidding") {
+    const it = byId(a.itemId);
+    if (!it) return `<div class="idle">매물 정보를 불러오는 중...</div>`;
+    const elapsed = now() - (a.revealUntil - REVEAL_MS);
+    const anim = elapsed < REVEAL_MS;
+    const style = anim ? `style="animation-delay:-${Math.max(0, elapsed)}ms"` : "";
+    const bidderLine = a.bidder ? `최고 입찰: <b style="color:var(--text)">${esc(a.bidderName)}</b>` : "아직 입찰이 없습니다";
+    return `
+      <div class="stage">
+        <div class="flipper"><div class="flip-inner ${anim ? "anim" : "done"}" ${style}>
+          <div class="face back">?</div>
+          <div class="face front">${cardFace(it)}</div>
+        </div></div>
+        <div class="bidpanel">
+          <div class="sub">현재가</div>
+          <div class="price">${fmt(a.price)} P</div>
+          <div class="bidder">${bidderLine}</div>
+          <div class="timerbar"><div id="timerFill"></div></div>
+          <div class="timertext" id="timerText"></div>
+          ${myRole === "captain" ? `
+            <div class="bidbtns">${s.steps.map((st) => `<button class="primary" data-act="bid" data-step="${st}">+${fmt(st)}</button>`).join("")}</div>
+            <div class="sub" style="margin-top:8px" id="bidInfo"></div>` : ""}
+        </div>
+      </div>`;
+  }
+
+  const lr = a.lastResult;
+  let banner = "";
+  if (lr) {
+    banner = `<div class="result">${lr.result === "sold"
+      ? `<b>${esc(lr.name)}</b> → <b style="color:var(--accent)">${esc(lr.winnerName)}</b> 팀장이 <b>${fmt(lr.price)} P</b>에 낙찰`
+      : `<b>${esc(lr.name)}</b> ${lr.result === "cancel" ? "경매 중단 (유찰)" : "유찰"}`}</div>`;
+  }
+  const waiting = items.filter((i) => i.status === "waiting").length;
+  const unsold = items.filter((i) => i.status === "unsold").length;
+  let msg;
+  if (waiting > 0) msg = `다음 카드를 기다리는 중... (남은 매물 ${waiting}명)`;
+  else if (unsold > 0) msg = `남은 매물이 없습니다. 유찰된 매물 ${unsold}명은 진행자가 재경매로 올릴 수 있습니다.`;
+  else msg = "모든 경매가 끝났습니다.";
+  return `${banner}<div class="idle">${msg}</div>`;
+}
+
+function cardFace(it) {
+  return `
+    ${it.tier ? `<div class="ptier ${tierClass(it.tier)}">${esc(it.tier)}</div>` : ""}
+    <div class="pname">${esc(it.name)}</div>
+    ${it.pref ? `<div class="pline"><b>선호</b>${esc(it.pref)}</div>` : ""}
+    ${it.intro ? `<div class="pintro">${esc(it.intro)}</div>` : ""}`;
+}
+
+function renderRoom() {
+  if (!room) return;
+  const s = cfg(room.settings);
+  const myRole = (room.members || {})[uid]?.role;
+  const a = room.auction || { phase: "idle" };
+  const captains = Object.entries(room.captains || {}).map(([id, c]) => ({ id, ...c }))
+    .sort((x, y) => (x.joinedAt || 0) - (y.joinedAt || 0));
+  const items = Object.entries(room.items || {}).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([id, v]) => ({ id, ...v }));
+  const waiting = items.filter((i) => i.status === "waiting");
+  const unsold = items.filter((i) => i.status === "unsold");
+  const spectators = Object.values(room.members || {}).filter((m) => m.role === "spectator").length;
+  const logs = Object.values(room.log || {}).slice(-8).reverse();
+  const isHost = myRole === "host";
+  const bidding = a.phase === "bidding";
+
+  const teamHtml = Array.from({ length: s.captainCount }, (_, i) => {
+    const c = captains[i];
+    if (!c) return `<div class="team empty"><div class="tname"><span>${i + 1}. 대기 중...</span></div></div>`;
+    const team = Object.values(c.team || {});
+    const slots = Array.from({ length: s.teamSize }, (_, k) => team[k]
+      ? `<div class="tmem"><span>${esc(team[k].name)}</span><span>${fmt(team[k].price)} P</span></div>`
+      : `<div class="tmem free"><span>빈 자리</span><span>-</span></div>`).join("");
+    return `<div class="team ${c.id === uid ? "me" : ""}">
+      <div class="tname"><span>${esc(c.name)}</span><span class="tpts">${fmt(c.points)} P</span></div>${slots}</div>`;
+  }).join("");
 
   $app.innerHTML = `
     <div class="row" style="justify-content:space-between">
-      <div style="flex:none"><h1>${esc(s.title)}</h1><div class="sub">내 역할 <span class="badge">${ROLE_LABEL[myRole] || "-"}</span></div></div>
-      <button style="flex:none;min-width:0" id="btnLeave">나가기</button>
+      <div style="flex:none"><h1>${esc(s.title)}</h1><div class="sub">내 역할 <span class="badge">${ROLE_LABEL[myRole] || "-"}</span> · 관전자 ${spectators}명</div></div>
+      <button style="flex:none;min-width:0" data-act="leave">나가기</button>
     </div>
 
     ${hostCodes ? `
     <div class="card">
       <h2>초대 코드</h2>
-      <div class="codebox"><div><div class="sub">팀장용</div><div class="code">${esc(hostCodes.captainCode)}</div></div><button data-copy="${esc(hostCodes.captainCode)}">복사</button></div>
-      <div class="codebox"><div><div class="sub">관전용</div><div class="code">${esc(hostCodes.spectatorCode)}</div></div><button data-copy="${esc(hostCodes.spectatorCode)}">복사</button></div>
+      <div class="row">
+        <div class="codebox"><div><div class="sub">팀장용</div><div class="code">${esc(hostCodes.captainCode)}</div></div><button data-copy="${esc(hostCodes.captainCode)}">복사</button></div>
+        <div class="codebox"><div><div class="sub">관전용</div><div class="code">${esc(hostCodes.spectatorCode)}</div></div><button data-copy="${esc(hostCodes.spectatorCode)}">복사</button></div>
+      </div>
+    </div>` : ""}
+
+    <div class="card">${stageHtml(s, a, items, myRole)}</div>
+
+    ${isHost ? `
+    <div class="card">
+      <h2>진행자 컨트롤</h2>
+      <div class="row">
+        <button class="primary" data-act="draw" ${bidding || waiting.length === 0 ? "disabled" : ""}>카드 뽑기 (남은 ${waiting.length}명)</button>
+        <button data-act="requeue" ${bidding || unsold.length === 0 ? "disabled" : ""}>유찰 ${unsold.length}명 재경매 대기로</button>
+        <button class="danger" data-act="cancel" ${bidding ? "" : "disabled"}>이 매물 중단(유찰)</button>
+      </div>
+      <div id="hmsg" class="msg"></div>
     </div>` : ""}
 
     <div class="card">
-      <h2>팀장 (${captains.length} / ${s.captainCount})</h2>
-      ${slots.map((c, i) => c
-        ? `<div class="slot"><span>${i + 1}. ${esc(c.name)}</span><span>${Number(c.points).toLocaleString()} P</span></div>`
-        : `<div class="slot empty"><span>${i + 1}. 대기 중...</span><span>-</span></div>`).join("")}
-      <div class="sub" style="margin-top:10px">관전자 ${spectators}명 접속</div>
+      <h2>팀 현황 (팀장 ${captains.length} / ${s.captainCount})</h2>
+      <div class="teams">${teamHtml}</div>
     </div>
 
     <div class="card">
-      <h2>매물 (${items.length})</h2>
-      <div class="items">${items.map((it) => `<span class="chip">${esc(it.name)}</span>`).join("") || '<span class="sub">등록된 매물이 없습니다.</span>'}</div>
+      <h2>매물 현황</h2>
+      <div class="sub" style="margin-bottom:8px">대기 ${waiting.length} · 낙찰 ${items.filter((i) => i.status === "sold").length} · 유찰 ${unsold.length}</div>
+      <div class="items">${items.map((i) => `<span class="chip ${i.status === "sold" ? "sold" : i.status === "unsold" ? "unsold" : ""}">${esc(i.name)}</span>`).join("")}</div>
     </div>
 
-    <div class="sub" style="margin-top:20px">경매 진행 화면은 규칙이 정해지면 이 아래에 추가됩니다.</div>
+    ${logs.length ? `
+    <div class="card">
+      <h2>최근 결과</h2>
+      <div class="loglist">${logs.map((l) => l.result === "sold"
+        ? `${esc(l.name)} → ${esc(l.winnerName)} (${fmt(l.price)} P)`
+        : `${esc(l.name)} 유찰`).join("<br>")}</div>
+    </div>` : ""}
   `;
-  document.getElementById("btnLeave").onclick = () => renderHome();
-  document.querySelectorAll("[data-copy]").forEach((b) => {
-    b.onclick = async () => {
-      try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "복사됨"; setTimeout(() => (b.textContent = "복사"), 1200); } catch (e) {}
-    };
+  tick();
+}
+
+// ===== 0.2초마다: 타이머·버튼 상태 갱신, 진행자는 낙찰 확정 =====
+function tick() {
+  if (!room) return;
+  const a = room.auction;
+  if (!a || a.phase !== "bidding") return;
+  const s = cfg(room.settings);
+  const t = now();
+  const reveal = t < a.revealUntil;
+  const remain = Math.max(0, a.endsAt - t);
+
+  const tt = document.getElementById("timerText");
+  if (tt) {
+    tt.textContent = reveal ? "카드 공개 중..." : remain > 0 ? Math.ceil(remain / 1000) + "초" : "마감";
+    tt.className = "timertext" + (!reveal && remain <= 5000 ? " hot" : "");
+  }
+  const fill = document.getElementById("timerFill");
+  if (fill) fill.style.width = reveal ? "100%" : Math.min(100, (remain / (s.timerSec * 1000)) * 100) + "%";
+
+  // 팀장: 입찰 버튼 활성화 조건
+  const me = (room.captains || {})[uid];
+  if (me) {
+    const full = (me.teamCount || 0) >= s.teamSize;
+    document.querySelectorAll('[data-act="bid"]').forEach((b) => {
+      const step = Number(b.dataset.step);
+      b.disabled = reveal || remain <= 0 || a.bidder === uid || full || a.price + step > me.points;
+    });
+    const info = document.getElementById("bidInfo");
+    if (info) {
+      info.textContent = full ? "팀이 가득 찼습니다."
+        : a.bidder === uid ? "내가 최고 입찰자입니다."
+        : `내 포인트 ${fmt(me.points)} P · 팀원 ${me.teamCount || 0}/${s.teamSize}`;
+    }
+  }
+
+  // 진행자: 마감 후 낙찰/유찰 확정
+  if (room.host === uid && t > a.endsAt + 1200) {
+    const key = a.nonce + ":" + a.endsAt;
+    if (finalizingKey !== key) {
+      finalizingKey = key;
+      finalize(a).catch((e) => console.error(e));
+      setTimeout(() => { if (finalizingKey === key) finalizingKey = null; }, 3000);
+    }
+  }
+}
+setInterval(tick, 200);
+
+// ===== 진행자 동작 =====
+async function finalize(a) {
+  const it = (room.items || {})[a.itemId];
+  if (!it) return;
+  const base = `rooms/${roomId}`;
+  const up = {};
+  const logRef = push(ref(db, `${base}/log`));
+  if (a.bidder && (room.captains || {})[a.bidder]) {
+    const c = room.captains[a.bidder];
+    up[`${base}/items/${a.itemId}/status`] = "sold";
+    up[`${base}/items/${a.itemId}/winner`] = a.bidder;
+    up[`${base}/items/${a.itemId}/price`] = a.price;
+    up[`${base}/captains/${a.bidder}/points`] = c.points - a.price;
+    up[`${base}/captains/${a.bidder}/teamCount`] = (c.teamCount || 0) + 1;
+    up[`${base}/captains/${a.bidder}/team/${a.itemId}`] = { name: it.name, price: a.price };
+    const res = { result: "sold", itemId: a.itemId, name: it.name, winnerName: c.name, price: a.price };
+    up[`${base}/auction`] = { phase: "idle", lastResult: res };
+    up[logRef.toString().replace(db.app.options.databaseURL + "/", "")] = res;
+  } else {
+    up[`${base}/items/${a.itemId}/status`] = "unsold";
+    const res = { result: "unsold", itemId: a.itemId, name: it.name };
+    up[`${base}/auction`] = { phase: "idle", lastResult: res };
+    up[`${base}/log/${logRef.key}`] = res;
+  }
+  await update(ref(db), up);
+}
+
+async function hostDraw() {
+  const waiting = Object.entries(room.items || {}).filter(([, v]) => v.status === "waiting");
+  if (!waiting.length) return setMsg("남은 매물이 없습니다.", "err", "hmsg");
+  if (room.auction && room.auction.phase === "bidding") return;
+  const s = cfg(room.settings);
+  const [itemId] = waiting[Math.floor(Math.random() * waiting.length)];
+  const t = now();
+  await set(ref(db, `rooms/${roomId}/auction`), {
+    phase: "bidding", itemId, price: s.startPrice, bidder: "", bidderName: "",
+    revealUntil: t + REVEAL_MS, endsAt: t + REVEAL_MS + s.timerSec * 1000, nonce: t,
   });
 }
+
+async function hostRequeue() {
+  const up = {};
+  Object.entries(room.items || {}).forEach(([id, v]) => {
+    if (v.status === "unsold") up[`rooms/${roomId}/items/${id}/status`] = "waiting";
+  });
+  if (Object.keys(up).length) await update(ref(db), up);
+}
+
+async function hostCancel() {
+  const a = room.auction;
+  if (!a || a.phase !== "bidding") return;
+  const it = room.items[a.itemId];
+  const base = `rooms/${roomId}`;
+  const res = { result: "cancel", itemId: a.itemId, name: it.name };
+  const k = push(ref(db, `${base}/log`)).key;
+  finalizingKey = a.nonce + ":" + a.endsAt;
+  await update(ref(db), {
+    [`${base}/items/${a.itemId}/status`]: "unsold",
+    [`${base}/auction`]: { phase: "idle", lastResult: res },
+    [`${base}/log/${k}`]: { result: "unsold", itemId: a.itemId, name: it.name },
+  });
+}
+
+// ===== 팀장 입찰 =====
+async function bid(step) {
+  const s = cfg(room.settings);
+  const me = (room.captains || {})[uid];
+  if (!me) return;
+  try {
+    await runTransaction(ref(db, `rooms/${roomId}/auction`), (cur) => {
+      if (!cur || cur.phase !== "bidding") return;
+      const t = now();
+      if (t < cur.revealUntil || t > cur.endsAt) return;
+      if (cur.bidder === uid) return;
+      const np = cur.price + step;
+      if (np > me.points || (me.teamCount || 0) >= s.teamSize) return;
+      cur.price = np;
+      cur.bidder = uid;
+      cur.bidderName = me.name;
+      cur.endsAt = t + s.timerSec * 1000;
+      return cur;
+    });
+  } catch (e) { console.error(e); }
+}
+
+// ===== 클릭 처리 (방 화면) =====
+$app.addEventListener("click", async (e) => {
+  const copy = e.target.closest("[data-copy]");
+  if (copy) {
+    try { await navigator.clipboard.writeText(copy.dataset.copy); copy.textContent = "복사됨"; setTimeout(() => (copy.textContent = "복사"), 1200); } catch (err) {}
+    return;
+  }
+  const b = e.target.closest("[data-act]");
+  if (!b || b.disabled) return;
+  const act = b.dataset.act;
+  try {
+    if (act === "leave") renderHome();
+    else if (act === "draw") await hostDraw();
+    else if (act === "requeue") await hostRequeue();
+    else if (act === "cancel") await hostCancel();
+    else if (act === "bid") await bid(Number(b.dataset.step));
+  } catch (err) {
+    console.error(err);
+    setMsg("실패했습니다: " + (err.code || err.message), "err", "hmsg");
+  }
+});
 
 // ===== 시작 =====
 (async function start() {
@@ -318,10 +644,10 @@ function renderLobby(roomId, room, hostCodes) {
     $app.innerHTML = `<p class="msg err">로그인에 실패했습니다: ${esc(e.code || e.message)}<br>Firebase 콘솔에서 '익명' 로그인이 켜져 있는지 확인하세요.</p>`;
     return;
   }
+  onValue(ref(db, ".info/serverTimeOffset"), (s) => { offset = s.val() || 0; });
   const last = localStorage.getItem(LAST_KEY);
   if (last) {
-    try { await get(ref(db, `rooms/${last}/settings`)); return enterRoom(last); }
-    catch (e) { /* 접근 불가면 홈으로 */ }
+    try { await get(ref(db, `rooms/${last}/settings`)); return enterRoom(last); } catch (e) {}
   }
   renderHome();
 })();
