@@ -271,6 +271,66 @@ let finalizingKey = null;
 let stageKey = null;
 const firedCues = new Map(); // nonce → Set(cue index)
 const now = () => Date.now() + offset;
+let prevRoom = null;     // 직전 상태 (무엇이 바뀌었는지 비교해서 연출)
+let arriving = null;     // 낙찰된 팀원이 팀 칸으로 날아가는 중 { itemId, at }
+let finalShownFor = null;
+
+// ===== 숫자 카운트 모션 (화면이 다시 그려져도 이어서 움직임) =====
+const counters = {};
+const showVal = (key, fallback) => (counters[key] ? counters[key].val : fallback);
+function paintCount(key) {
+  document.querySelectorAll(`[data-count="${key}"]`).forEach((el) => (el.textContent = fmt(counters[key].val)));
+}
+function countTo(key, target, dur = 600, delay = 0) {
+  let c = counters[key];
+  if (!c) { counters[key] = { val: target, target }; paintCount(key); return; }
+  if (c.target === target) { paintCount(key); return; }
+  c.target = target;
+  cancelAnimationFrame(c.raf); clearTimeout(c.timer);
+  c.timer = setTimeout(() => {
+    const from = c.val, t0 = performance.now();
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / dur);
+      c.val = Math.round(from + (target - from) * (1 - Math.pow(1 - p, 3)));
+      paintCount(key);
+      if (p < 1) c.raf = requestAnimationFrame(step);
+    };
+    c.raf = requestAnimationFrame(step);
+  }, delay);
+}
+
+function toast(text) {
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = text;
+  document.body.appendChild(t);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, 2600);
+}
+const replay = (el, cls) => { if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+
+// ===== 직전 상태와 비교해서 일어난 일 찾기 =====
+const isFinished = (r) => {
+  const it = Object.values(r.items || {});
+  return it.length > 0 && (r.auction || {}).phase !== "bidding" && it.every((i) => i.status === "sold");
+};
+function diffEvents(p, r) {
+  const ev = {};
+  const pc = p.captains || {}, rc = r.captains || {};
+  ev.newCaptains = new Set(Object.keys(rc).filter((k) => !pc[k]));
+  const pm = p.members || {}, rm = r.members || {};
+  ev.newSpecs = new Set(Object.keys(rm).filter((k) => !pm[k] && rm[k].role === "spectator"));
+  const pl = p.log || {};
+  ev.newLogs = new Set(Object.keys(r.log || {}).filter((k) => !pl[k]));
+  const pi = p.items || {};
+  ev.changedItems = new Set(Object.keys(r.items || {}).filter((k) => pi[k] && pi[k].status !== r.items[k].status));
+  const pa = p.auction || {}, ra = r.auction || {};
+  if (pa.phase === "bidding" && ra.phase === "bidding" && pa.nonce === ra.nonce && ra.price !== pa.price && ra.bidder) {
+    ev.bid = { from: pa.price, to: ra.price, bidder: ra.bidder, prevBidder: pa.bidder };
+  }
+  if (pa.phase === "bidding" && ra.phase !== "bidding" && ra.lastResult) ev.ended = ra.lastResult;
+  ev.finishedNow = !isFinished(p) && isFinished(r);
+  return ev;
+}
 
 // ===== 유틸 =====
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -389,6 +449,7 @@ async function loadMyRooms() {
 function leaveRoomState() {
   if (unsubscribe) { unsubscribe(); unsubscribe = null; }
   room = null; roomId = null; hostCodes = null; finalizingKey = null; stageKey = null;
+  prevRoom = null; arriving = null;
   localStorage.removeItem(LAST_KEY);
 }
 
@@ -551,6 +612,9 @@ async function enterRoom(id) {
   if (unsubscribe) { unsubscribe(); unsubscribe = null; }
   roomId = id;
   room = null;
+  prevRoom = null;
+  arriving = null;
+  finalShownFor = null;
   stageKey = null;
   localStorage.setItem(LAST_KEY, id);
   hostCodes = null;
@@ -612,9 +676,19 @@ function buildSkeleton() {
   updateSoundBtn();
 }
 
+// ----- 연출 상태 (다시 그려도 애니메이션이 처음부터 다시 시작되지 않게 시작 시각을 기억) -----
+const fxMarks = {};
+function markFx(key, dur) { fxMarks[key] = { t0: Date.now(), dur }; }
+const fxOn = (key) => fxMarks[key] && Date.now() - fxMarks[key].t0 < fxMarks[key].dur;
+const fxc = (key, cls) => (fxOn(key) ? " " + cls : "");
+const fxs = (key) => (fxOn(key) ? `animation-delay:-${Date.now() - fxMarks[key].t0}ms;` : "");
+
 function renderRoom() {
   if (!room) return;
   if (!$("roomRoot")) { buildSkeleton(); stageKey = null; }
+  const prev = prevRoom;
+  prevRoom = room;
+  const ev = prev && prev !== room ? diffEvents(prev, room) : {};
   const s = cfg(room.settings);
   const members = room.members || {};
   const myRole = members[uid]?.role;
@@ -625,23 +699,42 @@ function renderRoom() {
   const waiting = items.filter((i) => i.status === "waiting");
   const unsold = items.filter((i) => i.status === "unsold");
 
+  // 이벤트 표시 등록
+  if (ev.newCaptains && ev.newCaptains.size) { playSfx("join"); ev.newCaptains.forEach((c) => markFx("team_" + c, 900)); }
+  ev.newSpecs && ev.newSpecs.forEach((m) => markFx("spec_" + m, 500));
+  ev.newLogs && ev.newLogs.forEach((k) => markFx("log_" + k, 700));
+  ev.changedItems && ev.changedItems.forEach((k) => markFx("chip_" + k, 800));
+  if (ev.bid) {
+    markFx("team_" + ev.bid.bidder, 600);
+    playSfx("coin", true);
+    if (ev.bid.prevBidder === uid && ev.bid.bidder !== uid) toast(`추월당했습니다! ${a.bidderName}님이 ${fmt(a.price)} P 입찰`);
+  }
+  if (ev.ended && ev.ended.result === "sold" && ev.ended.winner) {
+    arriving = { itemId: ev.ended.itemId, winner: ev.ended.winner };
+    setTimeout(landArrival, 3200); // 혹시 연출이 끊겨도 팀 칸은 반드시 표시
+  }
+
   // 헤더
   $("rTitle").textContent = s.title;
   $("rRole").textContent = ROLE_LABEL[myRole] || "-";
 
   // 관전자 목록 (왼쪽)
-  const specs = Object.values(members).filter((m) => m.role === "spectator").map((m) => m.name || "이름 없음").sort();
+  const specs = Object.entries(members).filter(([, m]) => m.role === "spectator")
+    .map(([id, m]) => ({ id, name: m.name || "이름 없음" })).sort((x, y) => (x.name < y.name ? -1 : 1));
   $("specCount").textContent = specs.length + "명";
-  $("specList").innerHTML = specs.map((n) => `<div class="spec">${esc(n)}</div>`).join("") || `<div class="sub">아직 없습니다.</div>`;
+  $("specList").innerHTML = specs.map((m) => `<div class="spec${fxc("spec_" + m.id, "new")}" style="${fxs("spec_" + m.id)}">${esc(m.name)}</div>`).join("")
+    || `<div class="sub">아직 없습니다.</div>`;
 
   // 카드 무대
   const key = bidding ? "b" + a.nonce : "i" + (a.lastResult ? a.lastResult.itemId + a.lastResult.result : "");
   if (key !== stageKey) {
+    const fromReveal = stageKey && stageKey[0] === "b";
     stageKey = key;
     if (bidding) buildRevealStage(a);
-    else buildIdleStage(a);
+    else if (ev.ended && fromReveal) playEndSequence(ev.ended, key);
+    else { buildIdleStage(); if (arriving) setTimeout(landArrival, 0); }
   }
-  renderBidPanel(s, a, items, myRole);
+  renderBidPanel(s, a, items, myRole, ev);
 
   // 진행자 컨트롤
   $("hostCtl").innerHTML = isHost ? `
@@ -665,29 +758,40 @@ function renderRoom() {
     const cid = seats[k];
     const c = cid && captains[cid];
     if (!c) return `<div class="team empty"><div class="tname"><span>${k}. 대기 중...</span></div></div>`;
-    const team = Object.values(c.team || {});
-    const slots = Array.from({ length: s.teamSize }, (_, i) => team[i]
-      ? `<div class="tmem"><span>${esc(team[i].name)}</span><span>${fmt(team[i].price)} P</span></div>`
-      : `<div class="tmem free"><span>빈 자리</span><span>-</span></div>`).join("");
+    const team = Object.entries(c.team || {});
+    const slots = Array.from({ length: s.teamSize }, (_, i) => {
+      if (!team[i]) return `<div class="tmem free"><span>빈 자리</span><span>-</span></div>`;
+      const [iid, m] = team[i];
+      const pending = arriving && arriving.itemId === iid ? " pending" : "";
+      return `<div class="tmem${pending}${fxc("slot_" + iid, "arrived")}" data-slot="${esc(iid)}" style="${fxs("slot_" + iid)}"><span>${esc(m.name)}</span><span>${fmt(m.price)} P</span></div>`;
+    }).join("");
     const ctl = isHost ? `<div class="tctl">
         <button class="small" data-act="pts" data-uid="${esc(cid)}" ${bidding ? "disabled" : ""}>포인트 수정</button>
         <button class="small danger" data-act="kick" data-uid="${esc(cid)}" ${bidding || (c.teamCount || 0) > 0 ? "disabled" : ""}>내보내기</button>
       </div>` : "";
-    return `<div class="team ${cid === uid ? "me" : ""}">
-      <div class="tname"><span>${k}. ${esc(c.name)}</span><span class="tpts">${fmt(c.points)} P</span></div>${slots}${ctl}</div>`;
+    const fxCls = fxOn("team_" + cid) ? (ev.newCaptains && ev.newCaptains.has(cid) || fxMarks["team_" + cid].dur === 900 ? " joined" : " pulse") : "";
+    return `<div class="team ${cid === uid ? "me" : ""}${fxCls}" data-team="${esc(cid)}" style="${fxs("team_" + cid)}">
+      <div class="tname"><span>${k}. ${esc(c.name)}</span><span class="tpts${fxc("pts_" + cid, "down")}" style="${fxs("pts_" + cid)}"><span data-count="pts_${esc(cid)}">${fmt(showVal("pts_" + cid, c.points))}</span> P</span></div>${slots}${ctl}</div>`;
   }).join("");
+  // 포인트 숫자 모션 (낙찰된 팀장은 카드가 도착한 뒤에 줄어듦)
+  Object.entries(captains).forEach(([cid, c]) => {
+    if (arriving && arriving.winner === cid) return;
+    const before = counters["pts_" + cid]?.target;
+    if (before !== undefined && before !== c.points) markFx("pts_" + cid, 800);
+    countTo("pts_" + cid, c.points, 700);
+  });
 
   // 매물 현황
   $("itemStat").textContent = `대기 ${waiting.length} · 낙찰 ${items.filter((i) => i.status === "sold").length} · 유찰 ${unsold.length}`;
   $("items").innerHTML = items.map((i) => {
     const t = TIERS[tierIndex(i.tier)];
-    return `<span class="chip ${i.status === "sold" ? "sold" : i.status === "unsold" ? "unsold" : ""}" style="--tc:${t.color}" title="${esc(t.name)}">${esc(i.name)}</span>`;
+    return `<span class="chip ${i.status === "sold" ? "sold" : i.status === "unsold" ? "unsold" : ""}${fxc("chip_" + i.id, "flash")}" style="--tc:${t.color};${fxs("chip_" + i.id)}" title="${esc(t.name)}">${esc(i.name)}</span>`;
   }).join("");
 
   // 최근 결과 (오른쪽)
-  const logs = Object.values(room.log || {});
-  $("logs").innerHTML = logs.length ? logs.map((l, idx) => `
-    <div class="logitem ${l.result === "sold" ? "" : "unsold"}"><span class="n">#${idx + 1}</span>${l.result === "sold"
+  const logs = Object.entries(room.log || {});
+  $("logs").innerHTML = logs.length ? logs.map(([lk, l], idx) => `
+    <div class="logitem ${l.result === "sold" ? "" : "unsold"}${fxc("log_" + lk, "new")}" style="${fxs("log_" + lk)}"><span class="n">#${idx + 1}</span>${l.result === "sold"
       ? `<b>${esc(l.name)}</b> → ${esc(l.winnerName)} <span class="p">${fmt(l.price)} P</span>`
       : `<b>${esc(l.name)}</b> 유찰`}</div>`).reverse().join("") : `<div class="sub">아직 결과가 없습니다.</div>`;
 
@@ -704,7 +808,119 @@ function renderRoom() {
         <div class="row" style="margin-top:14px"><button class="danger" style="flex:none" data-act="delroom">방 삭제</button></div>
       </div>`;
   }
+
+  // 경매가 모두 끝나면 결과 화면
+  if (ev.finishedNow && finalShownFor !== roomId) {
+    finalShownFor = roomId;
+    setTimeout(showFinal, 2800);
+  }
   tick();
+}
+
+// ----- 낙찰 / 유찰 연출 -----
+function playEndSequence(res, idleKey) {
+  const zone = $("cardZone");
+  const mover = zone.querySelector(".mover");
+  const sold = res.result === "sold";
+  playSfx(sold ? "sold" : "unsold");
+  if (!mover) { buildIdleStage(); landArrival(); return; }
+
+  const st = document.createElement("div");
+  st.className = "stamp " + (sold ? "sold" : "unsold");
+  st.textContent = sold ? "낙찰" : "유찰";
+  mover.appendChild(st);
+  const base = "translate(-50%,-50%) rotate(-12deg)";
+  st.animate([
+    { transform: `${base} scale(2.6)`, opacity: 0 },
+    { transform: `${base} scale(.92)`, opacity: 1, offset: 0.7 },
+    { transform: `${base} scale(1)`, opacity: 1 },
+  ], { duration: 380, easing: "ease-in", fill: "both" });
+  setTimeout(() => zone.animate([
+    { transform: "translate(0,0)" }, { transform: "translate(-4px,3px)" }, { transform: "translate(4px,-2px)" }, { transform: "translate(0,0)" },
+  ], { duration: 180 }), 260);
+
+  if (!sold) {
+    setTimeout(() => {
+      if (stageKey !== idleKey) return;
+      mover.animate([
+        { transform: "translateY(0) rotate(0)", opacity: 1 },
+        { transform: "translateY(70px) rotate(6deg)", opacity: 0 },
+      ], { duration: 520, easing: "ease-in", fill: "forwards" }).onfinish = () => { if (stageKey === idleKey) buildIdleStage(); };
+    }, 1000);
+    return;
+  }
+
+  // 낙찰: 카드가 팀장 칸으로 날아감
+  setTimeout(() => {
+    if (stageKey !== idleKey) { landArrival(); return; }
+    const r = mover.getBoundingClientRect();
+    const it = (room.items || {})[res.itemId] || { name: res.name };
+    const tier = TIERS[tierIndex(it.tier)];
+    const fly = document.createElement("div");
+    fly.className = "flycard";
+    Object.assign(fly.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+    fly.innerHTML = playerFace(it, tier);
+    document.body.appendChild(fly);
+    buildIdleStage();
+
+    const target = document.querySelector(`[data-slot="${res.itemId}"]`);
+    let tx = 0, ty = -240, sc = 0.2;
+    if (target) {
+      const t = target.getBoundingClientRect();
+      tx = t.left + t.width / 2 - (r.left + r.width / 2);
+      ty = t.top + t.height / 2 - (r.top + r.height / 2);
+      sc = Math.max(0.07, t.height / r.height);
+    }
+    fly.animate([
+      { transform: "translate(0,0) scale(1) rotate(0)", opacity: 1 },
+      { transform: `translate(${tx * 0.35}px,${ty * 0.35 - 70}px) scale(.55) rotate(-8deg)`, opacity: 1, offset: 0.45 },
+      { transform: `translate(${tx}px,${ty}px) scale(${sc}) rotate(0)`, opacity: 0.25 },
+    ], { duration: 780, easing: "cubic-bezier(.45,0,.55,1)", fill: "forwards" }).onfinish = () => {
+      fly.remove();
+      landArrival();
+    };
+  }, 1000);
+}
+
+function landArrival() {
+  if (!arriving) return;
+  const { itemId, winner } = arriving;
+  arriving = null;
+  playSfx("land");
+  markFx("slot_" + itemId, 700);
+  markFx("team_" + winner, 600);
+  const c = (room?.captains || {})[winner];
+  if (c) markFx("pts_" + winner, 800);
+  renderRoom();
+  if (c) countTo("pts_" + winner, c.points, 800);
+}
+
+// ----- 최종 결과 화면 -----
+function showFinal() {
+  if (!room) return;
+  document.querySelector(".final")?.remove();
+  const seats = room.seats || {};
+  const captains = room.captains || {};
+  const keys = Object.keys(seats).sort((x, y) => x - y).filter((k) => seats[k] && captains[seats[k]]);
+  const ov = document.createElement("div");
+  ov.className = "final";
+  ov.innerHTML = `
+    <h1>경매 종료</h1>
+    <div class="sub" style="text-align:center">${esc(cfg(room.settings).title)} · 최종 팀 구성</div>
+    <div class="fgrid">${keys.map((k, i) => {
+      const c = captains[seats[k]];
+      const team = Object.values(c.team || {});
+      const used = team.reduce((sum, m) => sum + (m.price || 0), 0);
+      return `<div class="fteam" style="animation-delay:${0.4 + i * 0.15}s">
+        <div class="tname"><span>${esc(c.name)}</span></div>
+        ${team.map((m) => `<div class="tmem"><span>${esc(m.name)}</span><span>${fmt(m.price)} P</span></div>`).join("") || `<div class="tmem free"><span>팀원 없음</span></div>`}
+        <div class="fsum"><span>사용 ${fmt(used)} P</span><span>남은 ${fmt(c.points)} P</span></div>
+      </div>`;
+    }).join("")}</div>
+    <div style="text-align:center;margin-top:24px"><button class="primary" data-close>닫기</button></div>`;
+  ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest("[data-close]")) ov.remove(); });
+  document.body.appendChild(ov);
+  playSfx("reveal");
 }
 
 // ----- 카드 HTML -----
@@ -729,18 +945,10 @@ function deckHtml(n = 4) {
     `<div class="dcard cback" style="transform:translateY(${-i * 2}px);z-index:${n - i}"></div>`).join("")}</div>`;
 }
 
-function buildIdleStage(a) {
+function buildIdleStage() {
   const zone = $("cardZone");
   zone.getAnimations().forEach((x) => x.cancel());
-  const lr = a.lastResult;
-  const it = lr && (room.items || {})[lr.itemId];
-  if (!it) { zone.innerHTML = deckHtml(); return; }
-  const L = tierIndex(it.tier), tier = TIERS[L];
-  zone.innerHTML = `
-    <div class="mover ${tier.prism ? "prism" : ""}" style="${glowVars(L, tier)}">
-      <div class="spin"><div class="glow" style="opacity:.6"></div><div class="face fa">${playerFace(it, tier)}</div></div>
-      <div class="stamp ${lr.result === "sold" ? "sold" : "unsold"}">${lr.result === "sold" ? "낙찰" : "유찰"}</div>
-    </div>`;
+  zone.innerHTML = deckHtml();
 }
 
 function buildRevealStage(a) {
@@ -854,21 +1062,33 @@ function spawnSparks(L, big) {
 }
 
 // ----- 입찰 패널 -----
-function renderBidPanel(s, a, items, myRole) {
+function renderBidPanel(s, a, items, myRole, ev = {}) {
   const panel = $("bidPanel");
   if (a.phase === "bidding") {
-    const bidderLine = a.bidder ? `최고 입찰: <b style="color:var(--text)">${esc(a.bidderName)}</b>` : "아직 입찰이 없습니다";
-    panel.innerHTML = `
-      <div class="sub">현재가</div>
-      <div class="price">${fmt(a.price)} P</div>
-      <div class="bidder">${bidderLine}</div>
-      <div class="timerbar"><div id="timerFill"></div></div>
-      <div class="timertext" id="timerText"></div>
-      ${myRole === "captain" ? `
-        <div class="bidbtns">${s.steps.map((st) => `<button class="primary" data-act="bid" data-step="${st}">+${fmt(st)}</button>`).join("")}</div>
-        <div class="sub" style="margin-top:8px" id="bidInfo"></div>` : ""}`;
+    const pkey = "price_" + a.nonce;
+    if (panel.dataset.nonce !== String(a.nonce)) {
+      panel.dataset.nonce = a.nonce;
+      countTo(pkey, a.price);
+      panel.innerHTML = `
+        <div class="sub">현재가</div>
+        <div><span class="price" id="priceBox"><span data-count="${pkey}">${fmt(a.price)}</span> P</span></div>
+        <div class="bidder" id="bidderLine"></div>
+        <div class="timerbar" id="timerBar"><div id="timerFill"></div></div>
+        <div class="timertext" id="timerText"></div>
+        ${myRole === "captain" ? `
+          <div class="bidbtns">${s.steps.map((st) => `<button class="primary" data-act="bid" data-step="${st}">+${fmt(st)}</button>`).join("")}</div>
+          <div class="sub" style="margin-top:8px" id="bidInfo"></div>` : ""}`;
+    }
+    $("bidderLine").innerHTML = a.bidder ? `최고 입찰: <b style="color:var(--text)">${esc(a.bidderName)}</b>` : "아직 입찰이 없습니다";
+    countTo(pkey, a.price, 550);
+    if (ev.bid) {
+      replay($("priceBox"), "bump");
+      replay($("bidderLine"), "flash");
+      replay($("timerBar"), "refill");
+    }
     return;
   }
+  panel.dataset.nonce = "";
   const lr = a.lastResult;
   const waiting = items.filter((i) => i.status === "waiting").length;
   const unsold = items.filter((i) => i.status === "unsold").length;
@@ -880,7 +1100,8 @@ function renderBidPanel(s, a, items, myRole) {
     ${lr ? `<div class="result">${lr.result === "sold"
       ? `<b>${esc(lr.name)}</b> → <b style="color:var(--accent)">${esc(lr.winnerName)}</b> 팀장<br>${fmt(lr.price)} P에 낙찰`
       : `<b>${esc(lr.name)}</b> 유찰`}</div>` : ""}
-    <div class="sub">${msg}</div>`;
+    <div class="sub">${msg}</div>
+    ${isFinished(room) ? `<div style="margin-top:12px"><button class="primary" data-act="final">최종 결과 보기</button></div>` : ""}`;
 }
 
 // ===== 0.2초마다: 타이머·버튼, 진행자는 낙찰 확정 =====
@@ -896,8 +1117,9 @@ function tick() {
   const tt = $("timerText");
   if (tt) {
     tt.textContent = reveal ? "카드 공개 중..." : remain > 0 ? Math.ceil(remain / 1000) + "초" : "마감";
-    tt.className = "timertext" + (!reveal && remain <= 5000 ? " hot" : "");
+    tt.className = "timertext" + (!reveal && remain > 0 && remain <= 5000 ? " hot" : "");
   }
+  $("timerBar")?.classList.toggle("hot", !reveal && remain > 0 && remain <= 5000);
   const fill = $("timerFill");
   if (fill) fill.style.width = reveal ? "100%" : Math.min(100, (remain / (s.timerSec * 1000)) * 100) + "%";
 
@@ -963,7 +1185,7 @@ async function finalize(a) {
     up[`${base}/captains/${a.bidder}/points`] = c.points - a.price;
     up[`${base}/captains/${a.bidder}/teamCount`] = (c.teamCount || 0) + 1;
     up[`${base}/captains/${a.bidder}/team/${a.itemId}`] = { name: it.name, price: a.price };
-    res = { result: "sold", itemId: a.itemId, name: it.name, winnerName: c.name, price: a.price };
+    res = { result: "sold", itemId: a.itemId, name: it.name, winner: a.bidder, winnerName: c.name, price: a.price };
   } else {
     up[`${base}/items/${a.itemId}/status`] = "unsold";
     res = { result: "unsold", itemId: a.itemId, name: it.name };
@@ -1070,6 +1292,7 @@ $app.addEventListener("click", async (e) => {
     else if (act === "bid") await bid(Number(b.dataset.step));
     else if (act === "pts") await hostEditPoints(b.dataset.uid);
     else if (act === "kick") await hostKick(b.dataset.uid);
+    else if (act === "final") showFinal();
     else if (act === "delroom") { if (await deleteRoom(roomId, hostCodes)) renderHome("방을 삭제했습니다."); }
   } catch (err) {
     console.error(err);
