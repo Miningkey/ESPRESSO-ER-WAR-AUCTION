@@ -111,6 +111,53 @@
   .codebox { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px; border:1px dashed var(--line); border-radius:8px; margin-top:8px; }
   .codebox > div:first-child { flex:1; }
   .codebox:hover .code.blur { filter:none; }
+
+  /* ===== 이벤트 모션 ===== */
+  button:not(:disabled):active { transform:scale(.96); }
+  .price { display:inline-block; transform-origin:left center; }
+  .price.bump { animation:bump .45s ease-out; }
+  @keyframes bump { 0% { transform:scale(1); color:#fff; text-shadow:0 0 18px var(--accent); } 35% { transform:scale(1.16); } 100% { transform:scale(1); text-shadow:none; } }
+  .bidder.flash b { animation:slidein .35s ease-out; display:inline-block; }
+  @keyframes slidein { from { transform:translateY(10px); opacity:0; } to { transform:none; opacity:1; } }
+  .timerbar.refill #timerFill { animation:refill .5s ease-out; }
+  @keyframes refill { 0% { filter:brightness(2.2); } 100% { filter:none; } }
+  .timertext.hot { animation:heartbeat 1s ease-in-out infinite; transform-origin:left center; display:inline-block; }
+  .timerbar.hot #timerFill { background:var(--err); animation:blink .5s steps(2) infinite; }
+  @keyframes heartbeat { 0%,100% { transform:scale(1); } 15% { transform:scale(1.25); } 30% { transform:scale(1); } }
+  @keyframes blink { 50% { opacity:.35; } }
+
+  .team.joined { animation:joinpop .9s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes joinpop { 0% { transform:scale(.6); opacity:0; box-shadow:0 0 0 0 var(--accent); } 60% { transform:scale(1.04); opacity:1; box-shadow:0 0 26px 4px rgba(245,184,61,.55); } 100% { transform:scale(1); box-shadow:none; } }
+  .team.pulse { animation:teampulse .6s ease-out; }
+  @keyframes teampulse { 0% { box-shadow:0 0 0 0 rgba(245,184,61,.8); border-color:var(--accent); } 100% { box-shadow:0 0 0 12px rgba(245,184,61,0); } }
+  .tmem.pending { opacity:0; }
+  .tmem.arrived { animation:arrive .7s ease-out; }
+  @keyframes arrive { 0% { background:rgba(245,184,61,.55); transform:scale(1.08); } 100% { background:transparent; transform:none; } }
+  .tpts.down { animation:ptsdown .8s ease-out; }
+  @keyframes ptsdown { 0% { color:var(--err); transform:scale(1.2); } 100% { color:var(--accent); transform:none; } }
+
+  .spec.new { animation:specin .5s ease-out; }
+  @keyframes specin { from { transform:translateX(-24px); opacity:0; background:rgba(245,184,61,.25); } to { transform:none; opacity:1; background:transparent; } }
+  .logitem.new { animation:login .7s ease-out; }
+  @keyframes login { 0% { transform:translateX(30px); opacity:0; background:rgba(245,184,61,.3); } 60% { opacity:1; } 100% { transform:none; background:transparent; } }
+  .chip.flash { animation:chipflash .8s ease-out; }
+  @keyframes chipflash { 0% { transform:scale(1.15); box-shadow:0 0 12px var(--tc,#888); } 100% { transform:none; box-shadow:none; } }
+
+  .toast { position:fixed; left:50%; top:18px; transform:translateX(-50%); z-index:100; padding:12px 22px; border-radius:10px; font-weight:700; font-size:16px; background:#3a1f24; border:1px solid var(--err); color:#ffd7d7; box-shadow:0 8px 30px rgba(0,0,0,.5); animation:toastin .35s ease-out; }
+  .toast.out { animation:toastout .35s ease-in forwards; }
+  @keyframes toastin { from { transform:translate(-50%,-30px); opacity:0; } to { transform:translate(-50%,0); opacity:1; } }
+  @keyframes toastout { to { transform:translate(-50%,-30px); opacity:0; } }
+  .flycard { position:fixed; z-index:90; border-radius:14px; overflow:hidden; pointer-events:none; box-shadow:0 10px 40px rgba(0,0,0,.6); }
+
+  .final { position:fixed; inset:0; z-index:80; background:rgba(8,9,12,.88); backdrop-filter:blur(4px); overflow:auto; padding:40px 20px; animation:fadein .4s ease-out; }
+  @keyframes fadein { from { opacity:0; } }
+  .final h1 { text-align:center; font-size:34px; letter-spacing:4px; color:var(--accent); animation:titlein .8s cubic-bezier(.2,1.3,.4,1); }
+  @keyframes titlein { from { transform:scale(1.8); opacity:0; letter-spacing:20px; } }
+  .fgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:14px; max-width:1200px; margin:24px auto 0; }
+  .fteam { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; opacity:0; animation:fup .55s ease-out forwards; }
+  @keyframes fup { from { transform:translateY(24px); opacity:0; } to { transform:none; opacity:1; } }
+  .fteam .tname { font-size:17px; margin-bottom:6px; }
+  .fteam .fsum { margin-top:8px; font-size:13px; color:var(--sub); display:flex; justify-content:space-between; }
 </style>
 </head>
 <body>
@@ -189,19 +236,22 @@ TIERS.forEach((t) => { const i = new Image(); i.src = tierImg(t); });
 
 // ===== 효과음 =====
 const SFX = {};
-["shuffle", "draw", "land", "flip1", "flip2", "reveal"].forEach((k) => {
-  const a = new Audio(`assets/sfx/${k}.mp3`); a.preload = "auto"; SFX[k] = a;
+// sold.mp3(낙찰)는 파일을 받으면 assets/sfx/에 넣기만 하면 재생됩니다. 없으면 조용히 건너뜁니다.
+["shuffle", "draw", "land", "flip1", "flip2", "reveal", "coin", "join", "unsold", "sold"].forEach((k) => {
+  const a = new Audio(`assets/sfx/${k}.mp3`); a.preload = "auto";
+  a.addEventListener("error", () => { a._missing = true; });
+  SFX[k] = a;
 });
 let volume = parseFloat(localStorage.getItem("vol") ?? "0.7");
 let muted = localStorage.getItem("muted") === "1";
 let soundBlocked = false;
-function playSfx(k) {
-  if (muted || !SFX[k]) return;
-  const a = SFX[k];
+function playSfx(k, overlap = false) {
+  if (muted || !SFX[k] || SFX[k]._missing) return;
+  const a = overlap ? SFX[k].cloneNode() : SFX[k];
   a.volume = volume;
   try { a.currentTime = 0; } catch (e) {}
   a.play().then(() => { if (soundBlocked) { soundBlocked = false; updateSoundBtn(); } })
-    .catch(() => { soundBlocked = true; updateSoundBtn(); });
+    .catch((err) => { if (err && err.name === "NotAllowedError") { soundBlocked = true; updateSoundBtn(); } });
 }
 function updateSoundBtn() {
   const b = document.getElementById("btnSound");
