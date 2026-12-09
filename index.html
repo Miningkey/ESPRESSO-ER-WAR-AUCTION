@@ -203,6 +203,18 @@
   body.broadcast h1#rTitle { font-size:30px; }
   body.broadcast .price { font-size:60px; }
   body.broadcast .bidhist { max-height:260px; }
+
+  /* 되돌리기 · 접속 표시 · 설정 수정 */
+  .lrow { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .ltag { font-size:11px; padding:0 6px; border-radius:8px; background:#2a2e37; color:var(--sub); margin-left:4px; }
+  .logitem.undone b, .logitem.undone .p { text-decoration:line-through; opacity:.5; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+  .dot.on { background:var(--ok); box-shadow:0 0 6px var(--ok); }
+  .dot.off { background:var(--err); animation:blink 1s steps(2) infinite; }
+  .toast.info { background:#2e2716; border-color:var(--accent); color:#ffe7b0; }
+  .modal { position:fixed; inset:0; z-index:85; background:rgba(8,9,12,.82); overflow:auto; padding:30px 16px; animation:fadein .25s ease-out; }
+  .modal .card { max-width:700px; margin:0 auto; }
+  .timertext.paused { color:var(--accent); animation:blink 1.2s steps(2) infinite; }
 </style>
 </head>
 <body>
@@ -350,9 +362,9 @@ function countTo(key, target, dur = 600, delay = 0) {
   }, delay);
 }
 
-function toast(text) {
+function toast(text, kind = "") {
   const t = document.createElement("div");
-  t.className = "toast";
+  t.className = "toast " + kind;
   t.textContent = text;
   document.body.appendChild(t);
   setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, 2600);
@@ -379,6 +391,7 @@ function diffEvents(p, r) {
     ev.bid = { from: pa.price, to: ra.price, bidder: ra.bidder, prevBidder: pa.bidder };
   }
   if (pa.phase === "bidding" && ra.phase !== "bidding" && ra.lastResult) ev.ended = ra.lastResult;
+  if (pa.phase === "bidding" && ra.phase === "bidding" && pa.nonce === ra.nonce && !!pa.paused !== !!ra.paused) ev.pause = !!ra.paused;
   ev.finishedNow = !isFinished(p) && isFinished(r);
   return ev;
 }
@@ -407,7 +420,7 @@ function cfg(s) {
   return {
     title: s.title, captainCount: s.captainCount, startPoints: s.startPoints,
     timerSec: s.timerSec || 20, startPrice: s.startPrice || 0,
-    steps: s.steps || [10, 50, 100], teamSize: s.teamSize || 2,
+    steps: s.steps || [10, 20, 30], teamSize: s.teamSize || 2,
   };
 }
 
@@ -498,7 +511,7 @@ async function loadMyRooms() {
 }
 
 function leaveRoomState() {
-  if (room && room.host === uid) goOffline(roomId);
+  goOffline();
   if (unsubscribe) { unsubscribe(); unsubscribe = null; }
   room = null; roomId = null; hostCodes = null; finalizingKey = null; stageKey = null;
   prevRoom = null; arriving = null;
@@ -524,7 +537,7 @@ function renderSetup() {
       <input id="sTitle" maxlength="30" value="내전 경매">
       <div class="row">
         <div><label>팀장 수 (2~12)</label><input id="sCaptains" type="number" min="2" max="12" value="8"></div>
-        <div><label>팀장 기본 포인트</label><input id="sPoints" type="number" min="0" step="10" value="1000"></div>
+        <div><label>팀장 기본 포인트</label><input id="sPoints" type="number" min="0" step="10" value="200"></div>
         <div><label>팀당 팀원 수 (팀장 제외)</label><input id="sTeamSize" type="number" min="1" max="10" value="2"></div>
       </div>
       <div class="sub" style="margin-top:6px">팀장별 포인트는 팀장이 입장한 뒤 팀 현황에서 따로 바꿀 수 있습니다.</div>
@@ -535,8 +548,8 @@ function renderSetup() {
       <label>입찰 단위 버튼 3개 (현재가에 더해지는 금액)</label>
       <div class="row">
         <input id="sStep1" type="number" min="1" value="10">
-        <input id="sStep2" type="number" min="1" value="50">
-        <input id="sStep3" type="number" min="1" value="100">
+        <input id="sStep2" type="number" min="1" value="20">
+        <input id="sStep3" type="number" min="1" value="30">
       </div>
       <label>팀장 정보 (선택, 한 줄에 한 명)</label>
       <textarea id="sCapInfo" style="min-height:80px" placeholder="닉네임 | 티어 | 시작 포인트&#10;예) 참참붕어빵 | 이터니티 | 800&#10;팀장이 같은 닉네임으로 입장하면 티어가 표시되고 포인트가 자동으로 설정됩니다. 포인트를 비우면 기본 포인트를 씁니다."></textarea>
@@ -768,6 +781,15 @@ function renderRoom() {
   if (ev.newCaptains && ev.newCaptains.size) { playSfx("join"); ev.newCaptains.forEach((c) => markFx("team_" + c, 900)); }
   ev.newSpecs && ev.newSpecs.forEach((m) => markFx("spec_" + m, 500));
   ev.newLogs && ev.newLogs.forEach((k) => markFx("log_" + k, 700));
+  if (ev.newLogs && ev.newLogs.size) {
+    const nl = [...ev.newLogs].map((k) => room.log[k]).filter(Boolean);
+    const auto = nl.filter((l) => l.how === "auto"), rnd = nl.filter((l) => l.how === "random"), undo = nl.filter((l) => l.result === "undo");
+    [...auto, ...rnd].forEach((l) => markFx("slot_" + l.itemId, 700));
+    if (auto.length) { toast(`남은 매물 ${auto.map((l) => l.name).join(", ")} → ${auto[0].winnerName} 팀 자동 배정`, "info"); playSfx("land"); }
+    if (rnd.length) { toast(`유찰 매물 ${rnd.length}명을 랜덤 배정했습니다`, "info"); playSfx("land"); }
+    undo.forEach((l) => toast(`${l.name} 낙찰이 취소되었습니다`, "info"));
+  }
+  if (ev.pause !== undefined) toast(ev.pause ? "진행자가 경매를 일시정지했습니다" : "경매가 다시 시작됩니다", "info");
   ev.changedItems && ev.changedItems.forEach((k) => markFx("chip_" + k, 800));
   if (ev.bid) {
     markFx("team_" + ev.bid.bidder, 600);
@@ -786,7 +808,8 @@ function renderRoom() {
   $("rTitle").textContent = s.title;
   $("rRole").textContent = ROLE_LABEL[myRole] || "-";
   updateConn();
-  if (isHost) { goOnline(); applyCaptainPresets(s); }
+  goOnline();
+  if (isHost) { applyCaptainPresets(s); checkAutoAssign(s); }
 
   // 관전자 목록 (왼쪽)
   const specs = Object.entries(members).filter(([, m]) => m.role === "spectator")
@@ -811,9 +834,14 @@ function renderRoom() {
     <div class="card">
       <h2>진행자 컨트롤</h2>
       <div class="row">
-        <button class="primary" data-act="draw" ${bidding || waiting.length === 0 ? "disabled" : ""}>카드 뽑기 (남은 ${waiting.length}명)</button>
-        <button data-act="requeue" ${bidding || unsold.length === 0 ? "disabled" : ""}>유찰 ${unsold.length}명 재경매 대기로</button>
+        <button class="primary" data-act="draw" ${bidding || waiting.length === 0 || !Object.values(room.captains || {}).some((c) => (c.teamCount || 0) < s.teamSize) ? "disabled" : ""}>카드 뽑기 (남은 ${waiting.length}명)</button>
+        <button data-act="${bidding && a.paused ? "resume" : "pause"}" ${!bidding || (!a.paused && now() < a.revealUntil) ? "disabled" : ""}>${bidding && a.paused ? "재개" : "일시정지"}</button>
         <button class="danger" data-act="cancel" ${bidding ? "" : "disabled"}>이 매물 중단(유찰)</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button data-act="requeue" ${bidding || unsold.length === 0 ? "disabled" : ""}>유찰 ${unsold.length}명 재경매 대기로</button>
+        <button data-act="randomassign" ${bidding || waiting.length > 0 || unsold.length === 0 ? "disabled" : ""}>유찰 ${unsold.length}명 랜덤 배정</button>
+        <button data-act="editsettings" ${bidding ? "disabled" : ""}>설정 수정</button>
       </div>
       <div id="hmsg" class="msg"></div>
     </div>` : "";
@@ -852,7 +880,7 @@ function renderRoom() {
     } else if (full) pill = `<span class="pill full">팀 완성</span>`;
     const base = c.base || s.startPoints || 1;
     return `<div class="team ${cid === uid ? "me" : ""}${bidding && a.bidder === cid ? " topbid" : ""}${fxCls}" data-team="${esc(cid)}" style="${fxs("team_" + cid)}">
-      <div class="tname"><span>${k}. ${esc(c.name)}${tier ? `<span class="tier-b" style="--tc:${tier.color}">${esc(info.tier)}</span>` : ""}</span><span class="tpts${fxc("pts_" + cid, "down")}" style="${fxs("pts_" + cid)}"><span data-count="pts_${esc(cid)}">${fmt(showVal("pts_" + cid, c.points))}</span> P</span></div>
+      <div class="tname"><span>${presDot(cid)}${k}. ${esc(c.name)}${tier ? `<span class="tier-b" style="--tc:${tier.color}">${esc(info.tier)}</span>` : ""}</span><span class="tpts${fxc("pts_" + cid, "down")}" style="${fxs("pts_" + cid)}"><span data-count="pts_${esc(cid)}">${fmt(showVal("pts_" + cid, c.points))}</span> P</span></div>
       <div class="pbar"><div data-bar="pts_${esc(cid)}" data-base="${base}" style="width:${Math.max(0, Math.min(100, (showVal("pts_" + cid, c.points) / base) * 100))}%"></div></div>
       <div class="tstate"><span>팀원 ${c.teamCount || 0}/${s.teamSize}</span>${pill}</div>${slots}${ctl}</div>`;
   }).join("");
@@ -893,10 +921,15 @@ function renderRoom() {
 
   // 최근 결과 (오른쪽)
   const logs = Object.entries(room.log || {});
-  $("logs").innerHTML = logs.length ? logs.map(([lk, l], idx) => `
-    <div class="logitem ${l.result === "sold" ? "" : "unsold"}${fxc("log_" + lk, "new")}" style="${fxs("log_" + lk)}"><span class="n">#${idx + 1}</span>${l.result === "sold"
-      ? `<b>${esc(l.name)}</b> → ${esc(l.winnerName)} <span class="p">${fmt(l.price)} P</span>`
-      : `<b>${esc(l.name)}</b> 유찰`}</div>`).reverse().join("") : `<div class="sub">아직 결과가 없습니다.</div>`;
+  $("logs").innerHTML = logs.length ? logs.map(([lk, l], idx) => {
+    const tag = l.how === "auto" ? '<span class="ltag">자동</span>' : l.how === "random" ? '<span class="ltag">랜덤</span>' : "";
+    const undoBtn = isHost && l.result === "sold" && !l.undone && !bidding ? `<button class="small" data-act="undo" data-log="${esc(lk)}">되돌리기</button>` : "";
+    const body = l.result === "sold" ? `<b>${esc(l.name)}</b> → ${esc(l.winnerName)} <span class="p">${fmt(l.price)} P</span>${tag}`
+      : l.result === "undo" ? `<b>${esc(l.name)}</b> 낙찰 취소 <span class="sub">(${esc(l.winnerName)} 팀에서 제외)</span>`
+      : `<b>${esc(l.name)}</b> 유찰`;
+    return `<div class="logitem ${l.result === "sold" ? "" : "unsold"}${l.undone ? " undone" : ""}${fxc("log_" + lk, "new")}" style="${fxs("log_" + lk)}">
+      <div class="lrow"><span><span class="n">#${idx + 1}</span>${body}</span>${undoBtn}</div></div>`;
+  }).reverse().join("") : `<div class="sub">아직 결과가 없습니다.</div>`;
 
   // 방 관리 (진행자, 맨 아래)
   if (isHost && hostCodes && !$("codeBox")) {
@@ -960,7 +993,7 @@ function scheduleSheet() {
 }
 function sheetPayload(h) {
   const orderOf = {};
-  Object.values(room.log || {}).forEach((l, i) => { if (l.result === "sold") orderOf[l.itemId] = i; });
+  Object.values(room.log || {}).forEach((l, i) => { if (l.result === "sold" && !l.undone) orderOf[l.itemId] = i; });
   const items = Object.entries(room.items || {}).map(([id, v]) => ({
     name: v.name, status: v.status, winner: v.winner || "", price: v.price || 0, order: orderOf[id] ?? 9999,
   }));
@@ -1301,18 +1334,21 @@ function tick() {
   if (!a || a.phase !== "bidding") return;
   const s = cfg(room.settings);
   const t = now();
-  const reveal = t < a.revealUntil;
-  const remain = Math.max(0, a.endsAt - t);
-  const open = t <= a.endsAt + GRACE_MS; // 화면은 0초여도 여유 시간까지는 입찰 가능
+  const paused = !!a.paused;
+  const reveal = !paused && t < a.revealUntil;
+  const remain = paused ? (a.remainMs || 0) : Math.max(0, a.endsAt - t);
+  const open = !paused && t <= a.endsAt + GRACE_MS; // 화면은 0초여도 여유 시간까지는 입찰 가능
+  const pb = document.querySelector('[data-act="pause"]');
+  if (pb) pb.disabled = reveal;
 
   const tt = $("timerText");
   if (tt) {
-    tt.textContent = reveal ? "카드 공개 중..." : remain > 0 ? Math.ceil(remain / 1000) + "초"
+    tt.textContent = paused ? "일시정지됨" : reveal ? "카드 공개 중..." : remain > 0 ? Math.ceil(remain / 1000) + "초"
       : open ? "0초" : room.hostOnline === false ? "마감 · 진행자 연결 대기 중" : "마감";
-    tt.className = "timertext" + (!reveal && open && remain <= 5000 ? " hot" : "");
+    tt.className = "timertext" + (paused ? " paused" : !reveal && open && remain <= 5000 ? " hot" : "");
   }
-  $("timerBar")?.classList.toggle("hot", !reveal && remain > 0 && remain <= 5000);
-  if (!reveal && remain > 0 && remain <= 5000) {
+  $("timerBar")?.classList.toggle("hot", !paused && !reveal && remain > 0 && remain <= 5000);
+  if (!paused && !reveal && remain > 0 && remain <= 5000) {
     const tk = a.nonce + ":" + a.endsAt + ":" + Math.ceil(remain / 1000);
     if (lastTick !== tk) { lastTick = tk; playSfx("tick", true); }
   }
@@ -1334,7 +1370,7 @@ function tick() {
     }
   }
 
-  if (room.host === uid && t > a.endsAt + GRACE_MS + 1000) {
+  if (room.host === uid && !paused && t > a.endsAt + GRACE_MS + 1000) {
     const key = a.nonce + ":" + a.endsAt;
     if (finalizingKey !== key) {
       finalizingKey = key;
@@ -1445,7 +1481,240 @@ async function hostKick(cid) {
     [`rooms/${roomId}/captains/${cid}`]: null,
     [`rooms/${roomId}/members/${cid}`]: null,
     [`rooms/${roomId}/seats/${c.seat}`]: false,
+    [`rooms/${roomId}/presence/${cid}`]: null,
   });
+}
+
+// ===== 일시정지 / 재개 =====
+async function hostPause() {
+  const a = room.auction;
+  if (!a || a.phase !== "bidding" || a.paused || now() < a.revealUntil) return;
+  await update(ref(db), {
+    [`rooms/${roomId}/auction/paused`]: true,
+    [`rooms/${roomId}/auction/remainMs`]: Math.max(0, a.endsAt - now()),
+  });
+}
+async function hostResume() {
+  const a = room.auction;
+  if (!a || a.phase !== "bidding" || !a.paused) return;
+  const remain = Math.max(5000, a.remainMs || 0); // 재개 후 최소 5초는 보장
+  await update(ref(db), {
+    [`rooms/${roomId}/auction/paused`]: null,
+    [`rooms/${roomId}/auction/remainMs`]: null,
+    [`rooms/${roomId}/auction/endsAt`]: now() + remain,
+  });
+}
+
+// ===== 낙찰 되돌리기 =====
+async function hostUndo(logKey) {
+  const l = (room.log || {})[logKey];
+  if (!l || l.result !== "sold" || l.undone) return;
+  if ((room.auction || {}).phase === "bidding") return alert("경매 진행 중에는 되돌릴 수 없습니다.");
+  const it = (room.items || {})[l.itemId];
+  const c = (room.captains || {})[l.winner];
+  if (!it || it.status !== "sold" || it.winner !== l.winner || !c) return alert("이미 바뀐 결과라 되돌릴 수 없습니다.");
+  if (!confirm(`${l.name} 낙찰을 취소할까요?\n${c.name} 팀장에게 ${fmt(l.price)} P가 돌아가고, ${l.name}은(는) 다시 뽑을 수 있는 대기 상태가 됩니다.`)) return;
+  const base = `rooms/${roomId}`;
+  const k = push(ref(db, `${base}/log`)).key;
+  await update(ref(db), {
+    [`${base}/items/${l.itemId}/status`]: "waiting",
+    [`${base}/items/${l.itemId}/winner`]: null,
+    [`${base}/items/${l.itemId}/price`]: null,
+    [`${base}/captains/${l.winner}/points`]: c.points + (l.price || 0),
+    [`${base}/captains/${l.winner}/teamCount`]: Math.max(0, (c.teamCount || 1) - 1),
+    [`${base}/captains/${l.winner}/team/${l.itemId}`]: null,
+    [`${base}/log/${logKey}/undone`]: true,
+    [`${base}/log/${k}`]: { result: "undo", itemId: l.itemId, name: l.name, winnerName: c.name },
+  });
+  skipAutoUntil = Date.now() + 5000;
+}
+
+// ===== 여러 명 한 번에 배정 (자동 배정 · 랜덤 배정) =====
+async function assignItems(list, how) {
+  if (!list.length) return;
+  const base = `rooms/${roomId}`;
+  const caps = JSON.parse(JSON.stringify(room.captains || {}));
+  const touched = new Set();
+  const up = {};
+  let last = null;
+  for (const { itemId, cid } of list) {
+    const it = room.items[itemId], c = caps[cid];
+    if (!it || !c) continue;
+    const price = Math.max(0, Math.min(cfg(room.settings).startPrice, c.points));
+    c.points -= price;
+    c.teamCount = (c.teamCount || 0) + 1;
+    touched.add(cid);
+    up[`${base}/items/${itemId}/status`] = "sold";
+    up[`${base}/items/${itemId}/winner`] = cid;
+    up[`${base}/items/${itemId}/price`] = price;
+    up[`${base}/captains/${cid}/team/${itemId}`] = { name: it.name, price };
+    last = { result: "sold", itemId, name: it.name, winner: cid, winnerName: c.name, price, how };
+    up[`${base}/log/${push(ref(db, `${base}/log`)).key}`] = last;
+  }
+  touched.forEach((cid) => {
+    up[`${base}/captains/${cid}/points`] = caps[cid].points;
+    up[`${base}/captains/${cid}/teamCount`] = caps[cid].teamCount;
+  });
+  if (last) up[`${base}/auction`] = { phase: "idle", lastResult: last };
+  await update(ref(db), up);
+}
+const shuffle = (arr) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+
+// 빈 자리가 남은 팀이 하나뿐이면 남은 매물을 그 팀에 자동 배정
+let autoKey = null;
+let skipAutoUntil = 0; // 되돌리기 직후에는 자동 배정하지 않음 (진행자가 직접 재경매)
+function autoAssignTarget(s) {
+  if (!room || (room.auction || {}).phase === "bidding" || arriving) return null;
+  const seats = room.seats || {}, caps = room.captains || {};
+  const seatKeys = Object.keys(seats);
+  if (!seatKeys.length || seatKeys.some((k) => !seats[k] || !caps[seats[k]])) return null; // 팀장이 다 들어와야 함
+  const open = Object.entries(caps).filter(([, c]) => (c.teamCount || 0) < s.teamSize);
+  if (open.length !== 1) return null;
+  const rest = Object.entries(room.items || {}).filter(([, v]) => v.status === "waiting" || v.status === "unsold");
+  if (!rest.length) return null;
+  return { cid: open[0][0], slots: s.teamSize - (open[0][1].teamCount || 0), rest };
+}
+function checkAutoAssign(s) {
+  const tg = autoAssignTarget(s);
+  if (!tg) return;
+  const key = tg.cid + ":" + tg.rest.map(([id]) => id).sort().join(",");
+  if (autoKey === key) return;
+  autoKey = key;
+  if (Date.now() < skipAutoUntil) return;
+  setTimeout(async () => {
+    const t2 = room && autoAssignTarget(cfg(room.settings));
+    if (!t2 || t2.cid !== tg.cid) { autoKey = null; return; }
+    const waitingIds = shuffle(t2.rest.filter(([, v]) => v.status === "waiting").map(([id]) => id));
+    const unsoldIds = shuffle(t2.rest.filter(([, v]) => v.status === "unsold").map(([id]) => id));
+    const pick = [...waitingIds, ...unsoldIds].slice(0, t2.slots);
+    try { await assignItems(pick.map((itemId) => ({ itemId, cid: t2.cid })), "auto"); }
+    catch (e) { console.error(e); autoKey = null; }
+  }, 3500); // 낙찰 연출이 끝난 뒤 배정
+}
+
+// 끝까지 유찰된 매물을 빈 자리가 있는 팀에 랜덤 배정
+async function hostRandomAssign() {
+  const s = cfg(room.settings);
+  const unsold = shuffle(Object.entries(room.items || {}).filter(([, v]) => v.status === "unsold").map(([id]) => id));
+  const slots = {};
+  Object.entries(room.captains || {}).forEach(([cid, c]) => { const n = s.teamSize - (c.teamCount || 0); if (n > 0) slots[cid] = n; });
+  const total = Object.values(slots).reduce((x, y) => x + y, 0);
+  if (!unsold.length) return;
+  if (!total) return alert("빈 자리가 있는 팀이 없습니다.");
+  if (!confirm(`유찰된 ${unsold.length}명을 빈 자리가 있는 팀에 무작위로 배정할까요?${unsold.length > total ? `\n(빈 자리가 ${total}개라 ${unsold.length - total}명은 남습니다)` : ""}\n배정 가격은 시작가(${fmt(s.startPrice)} P)입니다.`)) return;
+  const list = [];
+  for (const itemId of unsold) {
+    const cands = Object.keys(slots).filter((c) => slots[c] > 0);
+    if (!cands.length) break;
+    const cid = cands[Math.floor(Math.random() * cands.length)];
+    slots[cid]--;
+    list.push({ itemId, cid });
+  }
+  await assignItems(list, "random");
+}
+
+// ===== 설정 수정 =====
+function itemLine(v) { return [v.name, v.tier || "", v.pref || "", v.intro || ""].join(" | ").replace(/( \| )+$/, ""); }
+function showSettings() {
+  const s = cfg(room.settings);
+  const items = Object.entries(room.items || {}).sort((x, y) => (x[0] < y[0] ? -1 : 1));
+  const editable = items.filter(([, v]) => v.status !== "sold");
+  const soldCount = items.length - editable.length;
+  const capLines = (room.settings.captainInfo ? Object.values(room.settings.captainInfo) : [])
+    .map((x) => [x.name, x.tier || "", x.points >= 0 ? x.points : ""].join(" | ").replace(/( \| )+$/, "")).join("\n");
+  document.querySelector(".modal")?.remove();
+  const m = document.createElement("div");
+  m.className = "modal";
+  m.innerHTML = `
+    <div class="card">
+      <h2>설정 수정</h2>
+      <label>방 제목</label><input id="eTitle" maxlength="30" value="${esc(s.title)}">
+      <div class="row">
+        <div><label>팀장 수 (2~12)</label><input id="eCaptains" type="number" min="2" max="12" value="${s.captainCount}"></div>
+        <div><label>팀장 기본 포인트</label><input id="ePoints" type="number" min="0" value="${s.startPoints}"></div>
+        <div><label>팀당 팀원 수</label><input id="eTeamSize" type="number" min="1" max="10" value="${s.teamSize}"></div>
+      </div>
+      <div class="row">
+        <div><label>제한시간 (초)</label><input id="eTimer" type="number" min="5" max="120" value="${s.timerSec}"></div>
+        <div><label>시작가</label><input id="eStartPrice" type="number" min="0" value="${s.startPrice}"></div>
+      </div>
+      <label>입찰 단위 버튼 3개</label>
+      <div class="row">${s.steps.map((v, i) => `<input id="eStep${i}" type="number" min="1" value="${v}">`).join("")}</div>
+      <label>팀장 정보 (닉네임 | 티어 | 시작 포인트)</label>
+      <textarea id="eCapInfo" style="min-height:80px">${esc(capLines)}</textarea>
+      <div class="sub" style="margin-top:4px">이미 입장한 팀장의 포인트는 바뀌지 않습니다. 팀장 카드의 '포인트 수정'을 쓰세요.</div>
+      <label>매물 목록 (닉네임 | 티어 | 선호실험체 | 자기소개)</label>
+      <textarea id="eItems" style="min-height:200px">${esc(editable.map(([, v]) => itemLine(v)).join("\n"))}</textarea>
+      <div class="sub" style="margin-top:4px">대기·유찰 매물만 보입니다. 줄을 지우면 매물에서 빠지고, 새 줄은 대기 상태로 추가됩니다.${soldCount ? ` 낙찰된 ${soldCount}명은 여기서 고칠 수 없습니다(최근 결과의 '되돌리기'를 쓰세요).` : ""}</div>
+      <div class="row" style="margin-top:14px"><button data-close>취소</button><button class="primary" data-save>저장</button></div>
+      <div class="msg" id="eMsg"></div>
+    </div>`;
+  m.addEventListener("click", async (e) => {
+    if (e.target === m || e.target.closest("[data-close]")) return m.remove();
+    if (e.target.closest("[data-save]")) {
+      try { if (await saveSettings()) m.remove(); }
+      catch (err) { console.error(err); setMsg("저장 실패: " + (err.code || err.message), "err", "eMsg"); }
+    }
+  });
+  document.body.appendChild(m);
+}
+async function saveSettings() {
+  if ((room.auction || {}).phase === "bidding") { setMsg("경매 진행 중에는 수정할 수 없습니다.", "err", "eMsg"); return false; }
+  const v = (id) => parseInt($(id).value, 10);
+  const title = $("eTitle").value.trim() || "내전 경매";
+  const captainCount = v("eCaptains"), startPoints = v("ePoints"), teamSize = v("eTeamSize");
+  const timerSec = v("eTimer"), startPrice = v("eStartPrice");
+  const steps = [v("eStep0"), v("eStep1"), v("eStep2")];
+  const err = (t) => { setMsg(t, "err", "eMsg"); return false; };
+  if (!(captainCount >= 2 && captainCount <= 12)) return err("팀장 수는 2~12 사이로 입력하세요.");
+  if (!(startPoints >= 0)) return err("기본 포인트를 확인하세요.");
+  if (!(teamSize >= 1 && teamSize <= 10)) return err("팀원 수는 1~10 사이로 입력하세요.");
+  if (!(timerSec >= 5 && timerSec <= 120)) return err("제한시간은 5~120초 사이로 입력하세요.");
+  if (!(startPrice >= 0)) return err("시작가를 확인하세요.");
+  if (steps.some((x) => !(x >= 1))) return err("입찰 단위는 1 이상의 숫자 3개를 입력하세요.");
+  const maxTeam = Math.max(0, ...Object.values(room.captains || {}).map((c) => c.teamCount || 0));
+  if (teamSize < maxTeam) return err(`이미 팀원이 ${maxTeam}명인 팀이 있어 ${teamSize}명으로 줄일 수 없습니다.`);
+  const seats = room.seats || {};
+  const busy = Object.keys(seats).filter((k) => Number(k) > captainCount && seats[k]);
+  if (busy.length) return err(`${busy.join(", ")}번 자리에 팀장이 있어 팀장 수를 줄일 수 없습니다. 먼저 내보내세요.`);
+
+  const base = `rooms/${roomId}`;
+  const captainInfo = $("eCapInfo").value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+    const pp = (l.includes("\t") ? l.split("\t") : l.split("|")).map((x) => x.trim());
+    const pts = parseInt(pp[2], 10);
+    return { name: pp[0].slice(0, 20), tier: (pp[1] || "").slice(0, 20), points: pts >= 0 ? pts : -1 };
+  }).filter((x) => x.name && x.name !== "닉네임");
+  const up = {
+    [`${base}/settings`]: { ...room.settings, title, captainCount, startPoints, teamSize, timerSec, startPrice, steps, captainInfo },
+    [`hostRooms/${uid}/${roomId}/title`]: title,
+  };
+  // 자리 수 조정
+  for (let i = 1; i <= captainCount; i++) if (seats[String(i)] === undefined) up[`${base}/seats/${i}`] = false;
+  Object.keys(seats).forEach((k) => { if (Number(k) > captainCount) up[`${base}/seats/${k}`] = null; });
+  // 매물: 같은 닉네임은 상태 유지, 새 이름은 추가, 지운 줄은 삭제
+  const all = room.items || {};
+  const editable = Object.entries(all).filter(([, x]) => x.status !== "sold");
+  const byName = {};
+  editable.forEach(([id, x]) => { byName[normName(x.name)] = id; });
+  const soldNames = new Set(Object.values(all).filter((x) => x.status === "sold").map((x) => normName(x.name)));
+  let next = Math.max(0, ...Object.keys(all).map((k) => parseInt(k.slice(1), 10) || 0)) + 1;
+  const keep = new Set();
+  for (const it of Object.values(parseItems($("eItems").value))) {
+    const nk = normName(it.name);
+    if (soldNames.has(nk)) continue; // 이미 낙찰된 사람은 건너뜀
+    const oldId = byName[nk];
+    if (oldId && !keep.has(oldId)) {
+      keep.add(oldId);
+      up[`${base}/items/${oldId}`] = { ...it, status: all[oldId].status };
+    } else {
+      up[`${base}/items/i${String(next++).padStart(3, "0")}`] = it;
+    }
+  }
+  editable.forEach(([id]) => { if (!keep.has(id)) up[`${base}/items/${id}`] = null; });
+  await update(ref(db), up);
+  if (hostCodes) hostCodes.title = title;
+  toast("설정을 저장했습니다", "info");
+  return true;
 }
 
 // ===== 팀장 입찰 =====
@@ -1457,7 +1726,7 @@ async function bid(step) {
     await runTransaction(ref(db, `rooms/${roomId}/auction`), (cur) => {
       if (!cur || cur.phase !== "bidding") return;
       const t = now();
-      if (t < cur.revealUntil || t > cur.endsAt + GRACE_MS) return;
+      if (cur.paused || t < cur.revealUntil || t > cur.endsAt + GRACE_MS) return;
       if (cur.bidder === uid) return;
       const np = cur.price + step;
       if (np > me.points || (me.teamCount || 0) >= s.teamSize) return;
@@ -1492,6 +1761,11 @@ $app.addEventListener("click", async (e) => {
     else if (act === "pts") await hostEditPoints(b.dataset.uid);
     else if (act === "kick") await hostKick(b.dataset.uid);
     else if (act === "final") showFinal();
+    else if (act === "pause") await hostPause();
+    else if (act === "resume") await hostResume();
+    else if (act === "undo") await hostUndo(b.dataset.log);
+    else if (act === "randomassign") await hostRandomAssign();
+    else if (act === "editsettings") showSettings();
     else if (act === "bcast") setBroadcast(!document.body.classList.contains("broadcast"));
     else if (act === "hooksave") { saveHook(); setMsg("저장했습니다.", "ok", "hookMsg"); }
     else if (act === "hooktest") await testHook();
@@ -1528,18 +1802,29 @@ function applyCaptainPresets(s) {
 let connected = true;
 let onlineFor = null;
 let lastTick = null;
-function goOnline() {
-  if (!roomId || onlineFor === roomId || !connected) return;
-  onlineFor = roomId;
-  const r = ref(db, `rooms/${roomId}/hostOnline`);
-  onDisconnect(r).set(false).then(() => set(r, true)).catch((e) => console.error(e));
+function presencePath() {
+  if (!room || !roomId) return null;
+  if (room.host === uid) return `rooms/${roomId}/hostOnline`;
+  if ((room.members || {})[uid]?.role === "captain") return `rooms/${roomId}/presence/${uid}`;
+  return null;
 }
-function goOffline(id) {
-  if (!id || onlineFor !== id) return;
+function goOnline() {
+  const p = presencePath();
+  if (!p || onlineFor === p || !connected) return;
+  onlineFor = p;
+  onDisconnect(ref(db, p)).set(false).then(() => set(ref(db, p), true)).catch((e) => console.error(e));
+}
+function goOffline() {
+  if (!onlineFor) return;
+  const p = onlineFor;
   onlineFor = null;
-  const r = ref(db, `rooms/${id}/hostOnline`);
-  onDisconnect(r).cancel().catch(() => {});
-  set(r, false).catch(() => {});
+  onDisconnect(ref(db, p)).cancel().catch(() => {});
+  set(ref(db, p), false).catch(() => {});
+}
+function presDot(cid) {
+  const pr = (room.presence || {})[cid];
+  if (pr === undefined) return "";
+  return `<span class="dot ${pr ? "on" : "off"}" title="${pr ? "접속 중" : "연결 끊김"}"></span>`;
 }
 function updateConn() {
   let bar = document.querySelector(".netbar");
@@ -1591,7 +1876,7 @@ document.addEventListener("click", (e) => {
     connected = !!s.val();
     if (!connected) onlineFor = null;          // 다시 연결되면 진행자 상태를 새로 등록
     updateConn();
-    if (connected && room && room.host === uid) goOnline();
+    if (connected && room) goOnline();
   });
   const q = new URLSearchParams(location.search);
   if (q.get("view") === "broadcast") setBroadcast(true);
