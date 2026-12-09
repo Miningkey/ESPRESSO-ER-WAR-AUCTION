@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>내전 경매</title>
+<style>
+  :root { --bg:#14161a; --card:#1e2128; --line:#2f343e; --text:#e8eaed; --sub:#9aa0aa; --accent:#f5b83d; --ok:#4cc38a; --err:#ef6a6a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif; }
+  #app { max-width:760px; margin:0 auto; padding:24px 16px 80px; }
+  h1 { font-size:24px; margin:8px 0 4px; }
+  h2 { font-size:17px; margin:0 0 12px; }
+  .sub { color:var(--sub); font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-top:16px; }
+  label { display:block; font-size:13px; color:var(--sub); margin:12px 0 4px; }
+  input, textarea { width:100%; padding:10px 12px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; font-size:15px; font-family:inherit; }
+  textarea { min-height:110px; resize:vertical; }
+  input:focus, textarea:focus { outline:none; border-color:var(--accent); }
+  button { padding:10px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:15px; cursor:pointer; font-family:inherit; }
+  button.primary { background:var(--accent); color:#1a1a1a; border-color:var(--accent); font-weight:700; }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .row > * { flex:1; min-width:120px; }
+  .msg { margin-top:12px; font-size:14px; min-height:20px; }
+  .msg.err { color:var(--err); } .msg.ok { color:var(--ok); }
+  .badge { display:inline-block; padding:2px 10px; border-radius:20px; font-size:12px; background:var(--accent); color:#1a1a1a; font-weight:700; }
+  .code { font-family:Consolas,monospace; font-size:26px; letter-spacing:4px; color:var(--accent); }
+  .codebox { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px; border:1px dashed var(--line); border-radius:8px; margin-top:8px; }
+  .codebox > div:first-child { flex:1; }
+  .slot { display:flex; justify-content:space-between; padding:10px 12px; border-bottom:1px solid var(--line); }
+  .slot:last-child { border-bottom:none; }
+  .slot.empty { color:var(--sub); }
+  .items { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { padding:4px 10px; border-radius:6px; background:var(--bg); border:1px solid var(--line); font-size:13px; }
+  .roomrow { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+  .roomrow:last-child { border-bottom:none; }
+</style>
+</head>
+<body>
+<div id="app"><p class="sub">연결 중...</p></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import { getDatabase, ref, set, get, push, onValue, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
+
+// ===== Firebase 설정 =====
+const firebaseConfig = {
+  apiKey: "AIzaSyBUkKzPw7cBv0xLRJl50YrCdrS2k-WsGVM",
+  authDomain: "espresso-er-war-auction.firebaseapp.com",
+  // 아래 주소가 콘솔 Realtime Database 화면 위쪽 주소와 같은지 확인하세요
+  databaseURL: "https://espresso-er-war-auction-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "espresso-er-war-auction",
+  storageBucket: "espresso-er-war-auction.firebasestorage.app",
+  messagingSenderId: "106110360149",
+  appId: "1:106110360149:web:5c617b79939943167612dc"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+const $app = document.getElementById("app");
+
+let uid = null;
+let unsubscribe = null;
+
+// ===== 유틸 =====
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 헷갈리는 0/O, 1/I 제외
+const genCode = (n = 6) => Array.from({ length: n }, () => CHARS[Math.floor(Math.random() * CHARS.length)]).join("");
+const setMsg = (text, type = "err") => {
+  const el = document.getElementById("msg");
+  if (el) { el.textContent = text; el.className = "msg " + type; }
+};
+const ROLE_LABEL = { host: "진행자", captain: "팀장", spectator: "관전자" };
+
+function ensureAuth() {
+  return new Promise((resolve, reject) => {
+    onAuthStateChanged(auth, (user) => {
+      if (user) { uid = user.uid; resolve(user); }
+    });
+    if (!auth.currentUser) signInAnonymously(auth).catch(reject);
+  });
+}
+
+// ===== 화면: 홈 =====
+async function renderHome(notice) {
+  if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+  localStorage.removeItem("lastRoom");
+
+  let myRooms = [];
+  try {
+    const snap = await get(ref(db, `hostRooms/${uid}`));
+    if (snap.exists()) myRooms = Object.entries(snap.val()).map(([id, v]) => ({ id, ...v }));
+  } catch (e) { /* 목록 실패는 무시 */ }
+
+  $app.innerHTML = `
+    <h1>내전 경매</h1>
+    <div class="sub">방을 만들거나, 받은 코드로 입장하세요.</div>
+
+    <div class="card">
+      <h2>코드로 입장 (팀장 · 관전자)</h2>
+      <label>방 코드</label>
+      <input id="joinCode" maxlength="6" placeholder="예: AB12CD" style="text-transform:uppercase">
+      <label>이름 (팀장만 필요)</label>
+      <input id="joinName" maxlength="20" placeholder="팀장 이름">
+      <div class="row" style="margin-top:14px"><button class="primary" id="btnJoin">입장</button></div>
+    </div>
+
+    <div class="card">
+      <h2>방 만들기 (진행자)</h2>
+      <div class="row" style="margin-top:0"><button id="btnNew">새 방 설정하기</button></div>
+    </div>
+
+    ${myRooms.length ? `
+    <div class="card">
+      <h2>내가 만든 방</h2>
+      ${myRooms.map((r) => `<div class="roomrow"><div>${esc(r.title)}</div><button data-room="${esc(r.id)}">다시 들어가기</button></div>`).join("")}
+    </div>` : ""}
+
+    <div id="msg" class="msg ${notice ? "err" : ""}">${esc(notice || "")}</div>
+  `;
+  document.getElementById("btnJoin").onclick = onJoin;
+  document.getElementById("btnNew").onclick = renderSetup;
+  document.querySelectorAll("[data-room]").forEach((b) => (b.onclick = () => enterRoom(b.dataset.room)));
+}
+
+// ===== 화면: 방 설정 =====
+function renderSetup() {
+  $app.innerHTML = `
+    <h1>방 만들기</h1>
+    <div class="sub">설정은 방을 만든 뒤에도 진행자가 수정할 수 있게 확장할 예정입니다.</div>
+    <div class="card">
+      <label>방 제목</label>
+      <input id="sTitle" maxlength="30" value="내전 경매">
+      <div class="row">
+        <div><label>팀장 수 (2~12)</label><input id="sCaptains" type="number" min="2" max="12" value="8"></div>
+        <div><label>팀장 시작 포인트</label><input id="sPoints" type="number" min="0" step="10" value="1000"></div>
+      </div>
+      <label>매물 목록 (한 줄에 하나)</label>
+      <textarea id="sItems" placeholder="플레이어1&#10;플레이어2&#10;..."></textarea>
+      <div class="row" style="margin-top:14px">
+        <button id="btnBack">뒤로</button>
+        <button class="primary" id="btnCreate">방 만들기</button>
+      </div>
+      <div id="msg" class="msg"></div>
+    </div>
+  `;
+  document.getElementById("btnBack").onclick = () => renderHome();
+  document.getElementById("btnCreate").onclick = onCreate;
+}
+
+// ===== 방 만들기 =====
+async function onCreate() {
+  const btn = document.getElementById("btnCreate");
+  const title = document.getElementById("sTitle").value.trim() || "내전 경매";
+  const captainCount = parseInt(document.getElementById("sCaptains").value, 10);
+  const startPoints = parseInt(document.getElementById("sPoints").value, 10);
+  const itemNames = document.getElementById("sItems").value.split("\n").map((s) => s.trim()).filter(Boolean);
+
+  if (!(captainCount >= 2 && captainCount <= 12)) return setMsg("팀장 수는 2~12 사이로 입력하세요.");
+  if (!(startPoints >= 0)) return setMsg("시작 포인트를 확인하세요.");
+
+  btn.disabled = true;
+  setMsg("방을 만드는 중...", "ok");
+  try {
+    const roomId = push(ref(db, "rooms")).key;
+    const items = {};
+    itemNames.forEach((name, i) => { items["i" + String(i + 1).padStart(3, "0")] = { name, status: "waiting" }; });
+
+    await set(ref(db, `rooms/${roomId}`), {
+      host: uid,
+      createdAt: serverTimestamp(),
+      settings: { title, captainCount, startPoints },
+      items,
+      members: { [uid]: { role: "host" } },
+    });
+
+    const captainCode = await registerCode(roomId, "captain");
+    const spectatorCode = await registerCode(roomId, "spectator");
+    await set(ref(db, `hostRooms/${uid}/${roomId}`), { title, captainCode, spectatorCode });
+
+    enterRoom(roomId);
+  } catch (e) {
+    console.error(e);
+    setMsg("방 생성에 실패했습니다: " + (e.code || e.message));
+    btn.disabled = false;
+  }
+}
+
+// 코드가 겹치면 다시 뽑아서 등록
+async function registerCode(roomId, role) {
+  for (let i = 0; i < 8; i++) {
+    const code = genCode(6);
+    try {
+      await set(ref(db, `codes/${code}`), { room: roomId, role });
+      return code;
+    } catch (e) { /* 이미 사용 중이면 재시도 */ }
+  }
+  throw new Error("코드 생성 실패");
+}
+
+// ===== 입장 =====
+async function onJoin() {
+  const code = document.getElementById("joinCode").value.trim().toUpperCase();
+  const name = document.getElementById("joinName").value.trim();
+  if (code.length !== 6) return setMsg("6자리 코드를 입력하세요.");
+
+  try {
+    const cs = await get(ref(db, `codes/${code}`));
+    if (!cs.exists()) return setMsg("존재하지 않는 코드입니다.");
+    const { room, role } = cs.val();
+
+    if (role === "captain" && !name) return setMsg("팀장은 이름을 입력해야 합니다.");
+
+    // 이미 입장한 적이 있는지 확인
+    let already = null;
+    try {
+      const m = await get(ref(db, `rooms/${room}/members/${uid}`));
+      if (m.exists()) already = m.val().role;
+    } catch (e) { /* 아직 멤버가 아니면 읽기가 거부됨 */ }
+
+    if (already && already !== role) return setMsg(`이 방에는 이미 ${ROLE_LABEL[already]}(으)로 입장했습니다.`);
+
+    if (!already) {
+      await set(ref(db, `rooms/${room}/members/${uid}`), { role, code });
+    }
+
+    if (role === "captain") {
+      const existing = await get(ref(db, `rooms/${room}/captains/${uid}`));
+      if (!existing.exists()) {
+        const sp = (await get(ref(db, `rooms/${room}/settings/startPoints`))).val();
+        await set(ref(db, `rooms/${room}/captains/${uid}`), { name, points: sp });
+      }
+    }
+    enterRoom(room);
+  } catch (e) {
+    console.error(e);
+    setMsg("입장에 실패했습니다: " + (e.code || e.message));
+  }
+}
+
+// ===== 로비 (실시간 구독) =====
+async function enterRoom(roomId) {
+  if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+  localStorage.setItem("lastRoom", roomId);
+
+  let hostCodes = null;
+  const hr = await get(ref(db, `hostRooms/${uid}/${roomId}`)).catch(() => null);
+  if (hr && hr.exists()) hostCodes = hr.val();
+
+  unsubscribe = onValue(
+    ref(db, `rooms/${roomId}`),
+    (snap) => {
+      if (!snap.exists()) return renderHome("방이 존재하지 않습니다.");
+      renderLobby(roomId, snap.val(), hostCodes);
+    },
+    () => renderHome("이 방에 접근할 수 없습니다.")
+  );
+}
+
+function renderLobby(roomId, room, hostCodes) {
+  const members = room.members || {};
+  const myRole = members[uid]?.role;
+  const s = room.settings;
+  const captains = Object.values(room.captains || {});
+  const spectators = Object.values(members).filter((m) => m.role === "spectator").length;
+  const items = Object.values(room.items || {});
+
+  const slots = Array.from({ length: s.captainCount }, (_, i) => captains[i]);
+
+  $app.innerHTML = `
+    <div class="row" style="justify-content:space-between">
+      <div style="flex:none"><h1>${esc(s.title)}</h1><div class="sub">내 역할 <span class="badge">${ROLE_LABEL[myRole] || "-"}</span></div></div>
+      <button style="flex:none;min-width:0" id="btnLeave">나가기</button>
+    </div>
+
+    ${hostCodes ? `
+    <div class="card">
+      <h2>초대 코드</h2>
+      <div class="codebox"><div><div class="sub">팀장용</div><div class="code">${esc(hostCodes.captainCode)}</div></div><button data-copy="${esc(hostCodes.captainCode)}">복사</button></div>
+      <div class="codebox"><div><div class="sub">관전용</div><div class="code">${esc(hostCodes.spectatorCode)}</div></div><button data-copy="${esc(hostCodes.spectatorCode)}">복사</button></div>
+    </div>` : ""}
+
+    <div class="card">
+      <h2>팀장 (${captains.length} / ${s.captainCount})</h2>
+      ${slots.map((c, i) => c
+        ? `<div class="slot"><span>${i + 1}. ${esc(c.name)}</span><span>${Number(c.points).toLocaleString()} P</span></div>`
+        : `<div class="slot empty"><span>${i + 1}. 대기 중...</span><span>-</span></div>`).join("")}
+      <div class="sub" style="margin-top:10px">관전자 ${spectators}명 접속</div>
+    </div>
+
+    <div class="card">
+      <h2>매물 (${items.length})</h2>
+      <div class="items">${items.map((it) => `<span class="chip">${esc(it.name)}</span>`).join("") || '<span class="sub">등록된 매물이 없습니다.</span>'}</div>
+    </div>
+
+    <div class="sub" style="margin-top:20px">경매 진행 화면은 규칙이 정해지면 이 아래에 추가됩니다.</div>
+  `;
+  document.getElementById("btnLeave").onclick = () => renderHome();
+  document.querySelectorAll("[data-copy]").forEach((b) => {
+    b.onclick = async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "복사됨"; setTimeout(() => (b.textContent = "복사"), 1200); } catch (e) {}
+    };
+  });
+}
+
+// ===== 시작 =====
+(async function start() {
+  try {
+    await ensureAuth();
+  } catch (e) {
+    $app.innerHTML = `<p class="msg err">로그인에 실패했습니다: ${esc(e.code || e.message)}<br>Firebase 콘솔에서 '익명' 로그인이 켜져 있는지 확인하세요.</p>`;
+    return;
+  }
+  const last = localStorage.getItem("lastRoom");
+  if (last) {
+    try { await get(ref(db, `rooms/${last}/settings`)); return enterRoom(last); }
+    catch (e) { /* 접근 불가면 홈으로 */ }
+  }
+  renderHome();
+})();
+</script>
+</body>
+</html>
