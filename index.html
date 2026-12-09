@@ -805,9 +805,30 @@ function renderRoom() {
           <div class="codebox"><div><div class="sub">팀장용</div><div class="code blur">${esc(hostCodes.captainCode)}</div></div><button data-copy="${esc(hostCodes.captainCode)}">복사</button></div>
           <div class="codebox"><div><div class="sub">관전용</div><div class="code blur">${esc(hostCodes.spectatorCode)}</div></div><button data-copy="${esc(hostCodes.spectatorCode)}">복사</button></div>
         </div>
+        <h2 style="margin-top:22px">구글 시트 연동</h2>
+        <div class="sub">낙찰·유찰·재경매 때마다 시트의 '경매 매물 현황'과 '게임 현황'에 자동으로 반영합니다. 이 컴퓨터(진행자 브라우저)에만 저장됩니다.</div>
+        <label>웹 앱 URL</label>
+        <input id="hookUrl" placeholder="https://script.google.com/macros/s/.../exec">
+        <div class="row">
+          <div><label>시트 연동 암호</label><input id="hookSecret" type="password" placeholder="Apps Script에 적은 암호"></div>
+          <div style="flex:none;min-width:0"><label>&nbsp;</label><label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--text)"><input id="hookOn" type="checkbox" style="width:auto"> 자동 반영</label></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button data-act="hooksave">저장</button>
+          <button data-act="hooktest">연결 테스트</button>
+          <button data-act="hooksync">지금 시트에 반영</button>
+        </div>
+        <div id="hookMsg" class="msg"></div>
         <div class="row" style="margin-top:14px"><button class="danger" style="flex:none" data-act="delroom">방 삭제</button></div>
       </div>`;
+    const h = loadHook();
+    $("hookUrl").value = h.url || "";
+    $("hookSecret").value = h.secret || "";
+    $("hookOn").checked = !!h.on;
   }
+
+  // 진행자: 결과가 바뀌면 시트에 자동 반영
+  if (isHost && (ev.ended || (ev.changedItems && ev.changedItems.size))) scheduleSheet();
 
   // 경매가 모두 끝나면 결과 화면
   if (ev.finishedNow && finalShownFor !== roomId) {
@@ -815,6 +836,62 @@ function renderRoom() {
     setTimeout(showFinal, 2800);
   }
   tick();
+}
+
+// ----- 구글 시트 연동 (진행자만) -----
+function loadHook() { try { return JSON.parse(localStorage.getItem("sheetHook") || "{}"); } catch (e) { return {}; } }
+function saveHook() {
+  const h = { url: $("hookUrl").value.trim(), secret: $("hookSecret").value, on: $("hookOn").checked };
+  localStorage.setItem("sheetHook", JSON.stringify(h));
+  return h;
+}
+let sheetTimer = null;
+function scheduleSheet() {
+  const h = loadHook();
+  if (!h.on || !h.url) return;
+  clearTimeout(sheetTimer);
+  sheetTimer = setTimeout(() => sendSheet(), 800);
+}
+function sheetPayload(h) {
+  const orderOf = {};
+  Object.values(room.log || {}).forEach((l, i) => { if (l.result === "sold") orderOf[l.itemId] = i; });
+  const items = Object.entries(room.items || {}).map(([id, v]) => ({
+    name: v.name, status: v.status, winner: v.winner || "", price: v.price || 0, order: orderOf[id] ?? 9999,
+  }));
+  const captains = Object.entries(room.captains || {}).map(([id, c]) => ({ id, name: c.name, seat: c.seat || "" }));
+  return { secret: h.secret, items, captains };
+}
+async function postHook(h, body) {
+  try {
+    const r = await fetch(h.url, { method: "POST", body: JSON.stringify(body) });
+    return await r.json();
+  } catch (e) {
+    // 응답을 못 읽는 환경이면 확인 없이 한 번 더 보냄 (반영은 여러 번 해도 결과가 같음)
+    await fetch(h.url, { method: "POST", mode: "no-cors", body: JSON.stringify(body) });
+    return { ok: true, msg: "전송함 (응답 확인 불가)" };
+  }
+}
+async function sendSheet(manual = false) {
+  const h = loadHook();
+  if (!room || !h.url || (!h.on && !manual)) return;
+  setMsg("시트에 반영 중...", "ok", "hookMsg");
+  try {
+    const j = await postHook(h, sheetPayload(h));
+    const t = new Date().toLocaleTimeString("ko-KR");
+    if (!j.ok) return setMsg("시트 반영 실패: " + j.msg, "err", "hookMsg");
+    setMsg(`${t} ${j.msg}` + (j.missing && j.missing.length ? ` · 시트에 없는 닉네임: ${j.missing.join(", ")}` : ""), j.missing && j.missing.length ? "err" : "ok", "hookMsg");
+  } catch (e) {
+    setMsg("시트 전송 실패: " + e.message, "err", "hookMsg");
+  }
+}
+async function testHook() {
+  const h = saveHook();
+  if (!h.url) return setMsg("웹 앱 URL을 입력하세요.", "err", "hookMsg");
+  setMsg("연결 확인 중...", "ok", "hookMsg");
+  try {
+    const j = await postHook(h, { secret: h.secret, test: true });
+    setMsg(j.ok ? j.msg : "실패: " + j.msg, j.ok ? "ok" : "err", "hookMsg");
+  } catch (e) { setMsg("연결 실패: " + e.message, "err", "hookMsg"); }
 }
 
 // ----- 낙찰 / 유찰 연출 -----
@@ -1293,6 +1370,9 @@ $app.addEventListener("click", async (e) => {
     else if (act === "pts") await hostEditPoints(b.dataset.uid);
     else if (act === "kick") await hostKick(b.dataset.uid);
     else if (act === "final") showFinal();
+    else if (act === "hooksave") { saveHook(); setMsg("저장했습니다.", "ok", "hookMsg"); }
+    else if (act === "hooktest") await testHook();
+    else if (act === "hooksync") { saveHook(); await sendSheet(true); }
     else if (act === "delroom") { if (await deleteRoom(roomId, hostCodes)) renderHome("방을 삭제했습니다."); }
   } catch (err) {
     console.error(err);
