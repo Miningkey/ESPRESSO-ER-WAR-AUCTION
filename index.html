@@ -1381,6 +1381,22 @@ function tick() {
 }
 setInterval(tick, 200);
 
+// ===== 백그라운드 탭 대비 =====
+// 크롬은 안 보이는 탭의 타이머를 크게 늦춥니다(몇 분 뒤엔 1분에 한 번 수준).
+// Web Worker 안의 타이머는 이 제한을 받지 않으므로, 탭이 가려져 있을 때는 워커가 대신 tick()을 깨웁니다.
+// 그래서 진행자가 다른 창을 보고 있어도 낙찰 확정이 제때 이루어집니다.
+(function startBackgroundTicker() {
+  try {
+    const src = "setInterval(function(){ postMessage(0); }, 250);";
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+    w.onmessage = () => { if (document.hidden) tick(); };
+  } catch (e) {
+    console.warn("백그라운드 타이머를 시작하지 못했습니다", e);
+  }
+  // 탭으로 돌아오는 순간 바로 한 번 갱신
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); if (room) renderRoom(); } });
+})();
+
 // ===== 연출 신호 (효과음·이펙트), 40ms마다 확인 =====
 function cueTick() {
   if (!room || !room.auction || room.auction.phase !== "bidding") return;
