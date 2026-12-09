@@ -243,6 +243,8 @@ const T = {
   end: 4500,       // 연출 끝, 이때부터 입찰 가능
 };
 const REVEAL_MS = T.end;
+// 0초가 된 뒤에도 입찰을 받아 주는 여유 시간 (보안 규칙의 1500과 같아야 함)
+const GRACE_MS = 1500;
 const CUES = [
   { at: 0, sfx: "shuffle" },
   { at: T.draw, sfx: "draw" },
@@ -1301,12 +1303,13 @@ function tick() {
   const t = now();
   const reveal = t < a.revealUntil;
   const remain = Math.max(0, a.endsAt - t);
+  const open = t <= a.endsAt + GRACE_MS; // 화면은 0초여도 여유 시간까지는 입찰 가능
 
   const tt = $("timerText");
   if (tt) {
     tt.textContent = reveal ? "카드 공개 중..." : remain > 0 ? Math.ceil(remain / 1000) + "초"
-      : room.hostOnline === false ? "마감 · 진행자 연결 대기 중" : "마감";
-    tt.className = "timertext" + (!reveal && remain > 0 && remain <= 5000 ? " hot" : "");
+      : open ? "0초" : room.hostOnline === false ? "마감 · 진행자 연결 대기 중" : "마감";
+    tt.className = "timertext" + (!reveal && open && remain <= 5000 ? " hot" : "");
   }
   $("timerBar")?.classList.toggle("hot", !reveal && remain > 0 && remain <= 5000);
   if (!reveal && remain > 0 && remain <= 5000) {
@@ -1321,7 +1324,7 @@ function tick() {
     const full = (me.teamCount || 0) >= s.teamSize;
     document.querySelectorAll('[data-act="bid"]').forEach((b) => {
       const step = Number(b.dataset.step);
-      b.disabled = reveal || remain <= 0 || a.bidder === uid || full || a.price + step > me.points;
+      b.disabled = reveal || !open || a.bidder === uid || full || a.price + step > me.points;
     });
     const info = $("bidInfo");
     if (info) {
@@ -1331,7 +1334,7 @@ function tick() {
     }
   }
 
-  if (room.host === uid && t > a.endsAt + 1200) {
+  if (room.host === uid && t > a.endsAt + GRACE_MS + 1000) {
     const key = a.nonce + ":" + a.endsAt;
     if (finalizingKey !== key) {
       finalizingKey = key;
@@ -1454,7 +1457,7 @@ async function bid(step) {
     await runTransaction(ref(db, `rooms/${roomId}/auction`), (cur) => {
       if (!cur || cur.phase !== "bidding") return;
       const t = now();
-      if (t < cur.revealUntil || t > cur.endsAt) return;
+      if (t < cur.revealUntil || t > cur.endsAt + GRACE_MS) return;
       if (cur.bidder === uid) return;
       const np = cur.price + step;
       if (np > me.points || (me.teamCount || 0) >= s.teamSize) return;
