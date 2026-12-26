@@ -993,7 +993,7 @@ function renderRoom() {
         <button data-act="requeue" ${bidding || unsold.length === 0 ? "disabled" : ""}>유찰 ${unsold.length}명 재경매</button>
         <button data-act="randomassign" ${bidding || waiting.length > 0 || unsold.length === 0 ? "disabled" : ""}>유찰 ${unsold.length}명 랜덤 배정</button>
         <button data-act="editsettings" ${bidding ? "disabled" : ""}>설정 수정</button>
-        ${room.game ? "" : `<button data-act="gameask" ${bidding ? "disabled" : ""}>내전 시작 · 준비 요청</button>`}
+        ${room.game ? "" : `<button data-act="gameask" ${bidding ? "disabled" : ""}>내전 시작</button>`}
       </div>
       <div id="hmsg" class="msg"></div>
     </div>` : "";
@@ -1034,7 +1034,7 @@ function renderRoom() {
       else if (full) pill = `<span class="pill full">팀 완성</span>`;
       else if (c.points >= a.price + (!a.bidder && a.price > 0 ? 0 : Math.min(...s.steps))) pill = `<span class="pill can">입찰 가능</span>`;
       else pill = `<span class="pill no">포인트 부족</span>`;
-    } else if (room.game) {
+    } else if (room.game?.code) {
       const rd = (room.game.ready || {})[cid];
       pill = !rd ? `<span class="pill no">응답 없음</span>` : rd.s === "ok" ? `<span class="pill can">준비 완료</span>` : `<span class="pill top">${esc(rd.note)}</span>`;
     } else if (full) pill = `<span class="pill full">팀 완성</span>`;
@@ -1144,8 +1144,8 @@ function renderRoom() {
   tick();
 }
 
-// ===== 내전 진행: 팀장 준비 확인 + 방 코드 전달 =====
-// room.game = { round, askAt, pingAt, code, sentAt, ready: { 팀장: { s, note, at } }, seen: { uid: 확인한 코드의 sentAt } }
+// ===== 내전 진행: 방 코드 전달 → 대기실에 모이면 팀장 준비 확인 → 게임 시작 =====
+// room.game = { round, code, pingAt(준비 확인을 요청한 시각), sentAt, ready: { 팀장: { s, note, at } }, seen: { uid: 확인한 코드의 sentAt } }
 const baseTitle = document.title;
 const READY_BTNS = `<button class="primary" data-act="gready" data-s="ok">준비 완료</button>${["화장실", "식사", "자리 비움"].map((n) => `<button data-act="gready" data-s="away" data-note="${n}">${n}</button>`).join("")}`;
 const notifyBtn = () => ("Notification" in window && Notification.permission === "default" ? `<button data-act="gnotify">윈도우 알림 켜기</button>` : "");
@@ -1165,8 +1165,8 @@ function renderGame(prev) {
       <div class="ghead" id="gHead"></div>
       ${isHost ? `
         <form class="gform" id="gForm"><input id="gCodeIn" maxlength="30" autocomplete="off" placeholder="이터널 리턴 방 코드 붙여넣기" aria-label="방 코드"><button class="primary">코드 보내기</button></form>
-        <div class="ctl"><button data-act="gameping">응답 없는 팀장 다시 부르기</button><button data-act="gameask">다음 라운드 준비 요청</button><button data-act="gameend">경매 화면으로 돌아가기</button></div>` : ""}
-      ${isCap ? `<div class="gready">${READY_BTNS}</div>` : ""}
+        <div class="ctl"><button data-act="gameping" id="gPing"></button><button data-act="gameask">다음 라운드로</button><button data-act="gameend">경매 화면으로 돌아가기</button></div>` : ""}
+      ${isCap ? `<div class="gready" id="gReady">${READY_BTNS}</div>` : ""}
       <div id="gCode" class="secret"></div>
     </div>`;
     if (isHost) $("gForm").onsubmit = (e) => { e.preventDefault(); sendGameCode($("gCodeIn").value.trim()); };
@@ -1176,32 +1176,35 @@ function renderGame(prev) {
   const names = (list, f) => list.map((c) => `<b>${esc(caps[c].name)}</b>${f(c)}`).join(", ");
   const off = (c) => ((room.presence || {})[c] === false ? " (접속 끊김)" : "");
   const away = ids.filter((c) => ready[c]?.s === "away"), none = ids.filter((c) => !ready[c]);
-  $("gHead").innerHTML = `<div class="ground">${g.round}라운드</div>
-    <div><span class="sub">준비</span> <span class="gcount">${ids.length - away.length - none.length} / ${ids.length}</span></div>
-    <div class="gwait">${allReady(room) ? "모든 팀이 준비됐습니다." : ""}
+  $("gHead").innerHTML = `<div class="ground">${g.round}라운드</div>` + (!g.code
+    ? `<div class="gwait sub">${isHost ? "게임 방을 만들고 코드를 보내세요." : "진행자가 방 코드를 보내면 화면에 크게 뜹니다."}</div>`
+    : `<div><span class="sub">준비</span> <span class="gcount">${ids.length - away.length - none.length} / ${ids.length}</span></div>
+    <div class="gwait">${allReady(room) ? "모든 팀이 준비됐습니다. 게임을 시작해도 됩니다." : ""}
       ${away.length ? `<div>자리 비움: ${names(away, (c) => ` ${esc(ready[c].note)} ${Math.max(0, Math.floor((now() - ready[c].at) / 60000))}분째`)}</div>` : ""}
-      ${none.length ? `<div>응답 없음: ${names(none, off)}</div>` : ""}</div>`;
+      ${none.length ? `<div>응답 없음: ${names(none, off)}</div>` : ""}</div>`);
+  if (isCap) $("gReady").hidden = !g.code;
+  if (isHost) { $("gPing").disabled = !g.code || !none.length; $("gPing").textContent = g.pingAt ? "응답 없는 팀장 다시 부르기" : "준비 확인 요청"; }
   const unseen = ids.filter((c) => seen[c] !== g.sentAt);
   $("gCode").innerHTML = (g.code ? `<div class="gform" style="align-items:center"><span class="sub">방 코드</span><span class="gcode">${esc(g.code)}</span><button data-copy="${esc(g.code)}">복사</button></div>
     ${isHost ? `<div class="sub">${unseen.length ? `아직 확인하지 않은 팀장: ${names(unseen, off)}` : "모든 팀장이 코드를 확인했습니다."}</div>` : ""}` : "")
     + (isHost ? "" : notifyBtn());
   card.querySelectorAll('[data-act="gready"]').forEach((b) => b.classList.toggle("on", !!ready[uid] && (ready[uid].s === "ok" ? b.dataset.s === "ok" : b.dataset.note === ready[uid].note)));
 
-  // 화면을 덮는 안내: 코드가 먼저, 그다음 준비 요청
+  // 화면을 덮는 안내: 코드가 먼저, 진행자가 준비 확인을 요청하면 그다음
   const wantCode = !isHost && g.code && seen[uid] !== g.sentAt;
-  const wantReady = isCap && !g.code && !ready[uid];
-  gameOverlay(wantCode ? "c" + g.sentAt : wantReady ? "r" + g.askAt : null, () => (wantCode ? `
+  const wantReady = isCap && !wantCode && g.pingAt && !ready[uid];
+  gameOverlay(wantCode ? "c" + g.sentAt : wantReady ? "r" + g.pingAt : null, () => (wantCode ? `
     <div class="gtitle">${g.round}라운드 방 코드</div><div class="gcode">${esc(g.code)}</div>
     <div class="gready"><button class="primary" data-act="gseen" data-copycode="${esc(g.code)}">복사하고 닫기</button><button data-act="gseen">확인</button>${notifyBtn()}</div>` : `
-    <div class="gtitle">${g.round}라운드, 준비되셨나요?</div><div class="sub">팀원들까지 모두 확인한 뒤 눌러 주세요.</div>
+    <div class="gtitle">${g.round}라운드, 준비되셨나요?</div><div class="sub">팀원 모두 게임 대기실에 들어왔는지 확인하고 눌러 주세요.</div>
     <div class="gready">${READY_BTNS}</div>${notifyBtn()}`));
 
   // 새로 일어난 일만 소리와 알림으로 (처음 들어왔을 때는 화면만)
   const pg = prev && (prev.game || {});
   if (!pg) return;
   if (wantCode && pg.sentAt !== g.sentAt) alertUser(`${g.round}라운드 방 코드`, g.code);
-  else if (wantReady && (pg.askAt !== g.askAt || pg.pingAt !== g.pingAt)) alertUser(`${g.round}라운드 준비 확인`, "사이트에서 준비 상태를 눌러 주세요.");
-  if (isHost && allReady(room) && !allReady(prev)) { toast("모든 팀이 준비됐습니다", "info"); playSfx("join"); }
+  else if (wantReady && pg.pingAt !== g.pingAt) alertUser(`${g.round}라운드 준비 확인`, "사이트에서 준비 상태를 눌러 주세요.");
+  if (isHost && allReady(room) && !allReady(prev)) { toast("모든 팀이 준비됐습니다. 시작하세요!", "info"); playSfx("join"); }
 }
 setInterval(() => { if (room && room.game && $("gHead")) renderGame(null); }, 20000); // '몇 분째' 갱신
 
@@ -1234,11 +1237,13 @@ function alertUser(title, body) {
 async function gameAsk() {
   const g = room.game;
   if (g && !g.code && !confirm(`${g.round}라운드 코드를 아직 보내지 않았습니다. 다음 라운드로 넘어갈까요?`)) return;
-  await set(ref(db, `rooms/${roomId}/game`), { round: (g?.round || 0) + 1, askAt: now() });
+  await set(ref(db, `rooms/${roomId}/game`), { round: (g?.round || 0) + 1 });
 }
 async function sendGameCode(code) {
   if (!code) return;
-  try { await update(ref(db, `rooms/${roomId}/game`), { code, sentAt: now() }); }
+  // 코드가 바뀌면 다른 방이므로 준비를 처음부터 다시 받음
+  const reset = code !== room.game.code ? { ready: null, pingAt: null } : {};
+  try { await update(ref(db, `rooms/${roomId}/game`), { code, sentAt: now(), ...reset }); }
   catch (e) { console.error(e); toast("코드를 보내지 못했습니다"); }
 }
 // 팀장 · 관전자가 자기 칸에 기록
