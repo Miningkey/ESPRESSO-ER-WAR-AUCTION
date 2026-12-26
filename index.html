@@ -44,7 +44,7 @@
   .layout main, #leftCol { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; }
   .side { position:sticky; top:12px; max-height:calc(100vh - 24px); overflow:auto; }
   @media (max-width:1100px) { .layout { grid-template-columns:minmax(0,1fr); } .layout main { order:-1; } .side { position:static; max-height:none; } }
-  #myCard:empty, #hostCtl:empty, #manage:empty { display:none; }
+  #gameCard:empty, #myCard:empty, #hostCtl:empty, #manage:empty { display:none; }
   .topbar h1 { font-size:20px; display:inline; margin-right:8px; }
 
   /* 매물 목록 */
@@ -81,6 +81,24 @@
   .iteminfo { visibility:hidden; font-size:14px; line-height:1.5; margin-bottom:12px; }
   .iteminfo.on { visibility:visible; }
   .iteminfo b { color:var(--sub); font-weight:400; margin-right:6px; }
+
+  /* 내전 진행: 준비 확인 · 방 코드 */
+  .gamecard { display:grid; gap:14px; }
+  .ghead { display:flex; flex-wrap:wrap; gap:6px 28px; align-items:center; }
+  .ground { font-size:30px; font-weight:800; }
+  .gcount { font-size:30px; font-weight:800; color:var(--accent); }
+  .gwait { flex:1; min-width:220px; font-size:14px; line-height:1.6; }
+  .gcode { font-size:30px; font-weight:800; letter-spacing:2px; color:var(--accent); word-break:break-all; }
+  .gform { display:flex; gap:6px; flex-wrap:wrap; }
+  .gform input { flex:1; min-width:160px; font-size:18px; font-weight:700; }
+  .gready { display:flex; gap:6px; flex-wrap:wrap; }
+  .gready button { padding:12px 18px; font-size:15px; }
+  .gready button.on { outline:2px solid var(--accent); outline-offset:2px; }
+  .gameover { position:fixed; inset:0; z-index:110; display:grid; place-content:center; justify-items:center; gap:18px; padding:24px; text-align:center; background:rgba(8,9,12,.93); animation:fadein .25s ease-out; }
+  .gameover .gtitle { font-size:26px; font-weight:800; }
+  .gameover .gcode { font-size:clamp(44px,11vw,120px); line-height:1.1; user-select:all; }
+  .gameover .gready { justify-content:center; }
+  body.broadcast .secret, body.broadcast .gform, body.broadcast .gready { display:none !important; }
 
   /* 진행자 컨트롤 · 방 관리 */
   .ctl { display:flex; flex-wrap:wrap; gap:6px; }
@@ -577,6 +595,7 @@ function leaveRoomState() {
   if (unsubscribe) { unsubscribe(); unsubscribe = null; }
   room = null; roomId = null; hostCodes = null; finalizingKey = null; stageKey = null;
   prevRoom = null; arriving = null;
+  gameOverlay(null);
   localStorage.removeItem(LAST_KEY);
 }
 
@@ -861,6 +880,7 @@ function buildSkeleton() {
           <button data-act="leave">나가기</button>
         </div>
       </div>
+      <div id="gameCard"></div>
       <div class="card" id="stageCard"><div class="stage"><div class="cardzone" id="cardZone"></div><div class="bidpanel" id="bidPanel"></div></div></div>
       <div id="myCard"></div>
       <div id="hostCtl"></div>
@@ -973,6 +993,7 @@ function renderRoom() {
         <button data-act="requeue" ${bidding || unsold.length === 0 ? "disabled" : ""}>유찰 ${unsold.length}명 재경매</button>
         <button data-act="randomassign" ${bidding || waiting.length > 0 || unsold.length === 0 ? "disabled" : ""}>유찰 ${unsold.length}명 랜덤 배정</button>
         <button data-act="editsettings" ${bidding ? "disabled" : ""}>설정 수정</button>
+        ${room.game ? "" : `<button data-act="gameask" ${bidding ? "disabled" : ""}>내전 시작 · 준비 요청</button>`}
       </div>
       <div id="hmsg" class="msg"></div>
     </div>` : "";
@@ -1013,6 +1034,9 @@ function renderRoom() {
       else if (full) pill = `<span class="pill full">팀 완성</span>`;
       else if (c.points >= a.price + (!a.bidder && a.price > 0 ? 0 : Math.min(...s.steps))) pill = `<span class="pill can">입찰 가능</span>`;
       else pill = `<span class="pill no">포인트 부족</span>`;
+    } else if (room.game) {
+      const rd = (room.game.ready || {})[cid];
+      pill = !rd ? `<span class="pill no">응답 없음</span>` : rd.s === "ok" ? `<span class="pill can">준비 완료</span>` : `<span class="pill top">${esc(rd.note)}</span>`;
     } else if (full) pill = `<span class="pill full">팀 완성</span>`;
     const base = c.base || s.startPoints || 1;
     return `<div class="team ${cid === uid ? "me" : ""}${bidding && a.bidder === cid ? " topbid" : ""}${fxCls}" data-team="${esc(cid)}" style="${fxs("team_" + cid)}">
@@ -1043,6 +1067,8 @@ function renderRoom() {
           : `<span class="free">빈 자리</span>`).join("")}</div>
       </div>`;
   } else $("myCard").innerHTML = "";
+
+  renderGame(prev && prev !== room ? prev : null);
 
   // 매물 목록 (왼쪽): 순서 공개면 나올 순서대로, 아니면 티어 높은 순
   const sold = items.filter((i) => i.status === "sold");
@@ -1116,6 +1142,109 @@ function renderRoom() {
     setTimeout(showFinal, 2800);
   }
   tick();
+}
+
+// ===== 내전 진행: 팀장 준비 확인 + 방 코드 전달 =====
+// room.game = { round, askAt, pingAt, code, sentAt, ready: { 팀장: { s, note, at } }, seen: { uid: 확인한 코드의 sentAt } }
+const baseTitle = document.title;
+const READY_BTNS = `<button class="primary" data-act="gready" data-s="ok">준비 완료</button>${["화장실", "식사", "자리 비움"].map((n) => `<button data-act="gready" data-s="away" data-note="${n}">${n}</button>`).join("")}`;
+const notifyBtn = () => ("Notification" in window && Notification.permission === "default" ? `<button data-act="gnotify">윈도우 알림 켜기</button>` : "");
+const allReady = (r) => { const c = Object.keys(r.captains || {}); return c.length > 0 && c.every((k) => r.game?.ready?.[k]?.s === "ok"); };
+
+function renderGame(prev) {
+  const g = room.game, card = $("gameCard"), caps = room.captains || {};
+  $("stageCard").hidden = !!g && (room.auction || {}).phase !== "bidding";
+  if (!g) { card.innerHTML = ""; delete card.dataset.key; gameOverlay(null); return; }
+  const isHost = room.host === uid, isCap = !!caps[uid];
+
+  // 라운드가 바뀔 때만 틀을 새로 그림 (진행자가 입력 중인 코드가 지워지지 않게)
+  const key = `${roomId}/${g.round}`;
+  if (card.dataset.key !== key) {
+    card.dataset.key = key;
+    card.innerHTML = `<div class="card gamecard">
+      <div class="ghead" id="gHead"></div>
+      ${isHost ? `
+        <form class="gform" id="gForm"><input id="gCodeIn" maxlength="30" autocomplete="off" placeholder="이터널 리턴 방 코드 붙여넣기" aria-label="방 코드"><button class="primary">코드 보내기</button></form>
+        <div class="ctl"><button data-act="gameping">응답 없는 팀장 다시 부르기</button><button data-act="gameask">다음 라운드 준비 요청</button><button data-act="gameend">경매 화면으로 돌아가기</button></div>` : ""}
+      ${isCap ? `<div class="gready">${READY_BTNS}</div>` : ""}
+      <div id="gCode" class="secret"></div>
+    </div>`;
+    if (isHost) $("gForm").onsubmit = (e) => { e.preventDefault(); sendGameCode($("gCodeIn").value.trim()); };
+  }
+
+  const ids = Object.keys(caps), ready = g.ready || {}, seen = g.seen || {};
+  const names = (list, f) => list.map((c) => `<b>${esc(caps[c].name)}</b>${f(c)}`).join(", ");
+  const off = (c) => ((room.presence || {})[c] === false ? " (접속 끊김)" : "");
+  const away = ids.filter((c) => ready[c]?.s === "away"), none = ids.filter((c) => !ready[c]);
+  $("gHead").innerHTML = `<div class="ground">${g.round}라운드</div>
+    <div><span class="sub">준비</span> <span class="gcount">${ids.length - away.length - none.length} / ${ids.length}</span></div>
+    <div class="gwait">${allReady(room) ? "모든 팀이 준비됐습니다." : ""}
+      ${away.length ? `<div>자리 비움: ${names(away, (c) => ` ${esc(ready[c].note)} ${Math.max(0, Math.floor((now() - ready[c].at) / 60000))}분째`)}</div>` : ""}
+      ${none.length ? `<div>응답 없음: ${names(none, off)}</div>` : ""}</div>`;
+  const unseen = ids.filter((c) => seen[c] !== g.sentAt);
+  $("gCode").innerHTML = (g.code ? `<div class="gform" style="align-items:center"><span class="sub">방 코드</span><span class="gcode">${esc(g.code)}</span><button data-copy="${esc(g.code)}">복사</button></div>
+    ${isHost ? `<div class="sub">${unseen.length ? `아직 확인하지 않은 팀장: ${names(unseen, off)}` : "모든 팀장이 코드를 확인했습니다."}</div>` : ""}` : "")
+    + (isHost ? "" : notifyBtn());
+  card.querySelectorAll('[data-act="gready"]').forEach((b) => b.classList.toggle("on", !!ready[uid] && (ready[uid].s === "ok" ? b.dataset.s === "ok" : b.dataset.note === ready[uid].note)));
+
+  // 화면을 덮는 안내: 코드가 먼저, 그다음 준비 요청
+  const wantCode = !isHost && g.code && seen[uid] !== g.sentAt;
+  const wantReady = isCap && !g.code && !ready[uid];
+  gameOverlay(wantCode ? "c" + g.sentAt : wantReady ? "r" + g.askAt : null, () => (wantCode ? `
+    <div class="gtitle">${g.round}라운드 방 코드</div><div class="gcode">${esc(g.code)}</div>
+    <div class="gready"><button class="primary" data-act="gseen" data-copycode="${esc(g.code)}">복사하고 닫기</button><button data-act="gseen">확인</button>${notifyBtn()}</div>` : `
+    <div class="gtitle">${g.round}라운드, 준비되셨나요?</div><div class="sub">팀원들까지 모두 확인한 뒤 눌러 주세요.</div>
+    <div class="gready">${READY_BTNS}</div>${notifyBtn()}`));
+
+  // 새로 일어난 일만 소리와 알림으로 (처음 들어왔을 때는 화면만)
+  const pg = prev && (prev.game || {});
+  if (!pg) return;
+  if (wantCode && pg.sentAt !== g.sentAt) alertUser(`${g.round}라운드 방 코드`, g.code);
+  else if (wantReady && (pg.askAt !== g.askAt || pg.pingAt !== g.pingAt)) alertUser(`${g.round}라운드 준비 확인`, "사이트에서 준비 상태를 눌러 주세요.");
+  if (isHost && allReady(room) && !allReady(prev)) { toast("모든 팀이 준비됐습니다", "info"); playSfx("join"); }
+}
+setInterval(() => { if (room && room.game && $("gHead")) renderGame(null); }, 20000); // '몇 분째' 갱신
+
+function gameOverlay(key, html) {
+  const el = document.querySelector(".gameover");
+  document.title = key ? (key[0] === "c" ? "● 방 코드 도착" : "● 준비 확인") : baseTitle;
+  if (!key) { el?.remove(); return; }
+  if (el?.dataset.key === key) return;
+  el?.remove();
+  const ov = document.createElement("div");
+  ov.className = "gameover secret";
+  ov.dataset.key = key;
+  ov.setAttribute("role", "dialog");
+  ov.setAttribute("aria-modal", "true");
+  ov.innerHTML = html();
+  $app.appendChild(ov);
+  ov.querySelector("button").focus();
+}
+function alertUser(title, body) {
+  if (document.body.classList.contains("broadcast")) return;
+  playSfx("reveal");
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  try {
+    const n = new Notification(title, { body, tag: "er-game", renotify: true, requireInteraction: true });
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch (e) { console.warn("알림을 띄우지 못했습니다", e); } // 휴대폰 크롬은 지원하지 않음
+}
+
+// 진행자
+async function gameAsk() {
+  const g = room.game;
+  if (g && !g.code && !confirm(`${g.round}라운드 코드를 아직 보내지 않았습니다. 다음 라운드로 넘어갈까요?`)) return;
+  await set(ref(db, `rooms/${roomId}/game`), { round: (g?.round || 0) + 1, askAt: now() });
+}
+async function sendGameCode(code) {
+  if (!code) return;
+  try { await update(ref(db, `rooms/${roomId}/game`), { code, sentAt: now() }); }
+  catch (e) { console.error(e); toast("코드를 보내지 못했습니다"); }
+}
+// 팀장 · 관전자가 자기 칸에 기록
+async function gameMark(path, value) {
+  try { await set(ref(db, `rooms/${roomId}/game/${path}/${uid}`), value); }
+  catch (e) { console.error(e); toast("저장하지 못했습니다. 진행자에게 알려주세요."); }
 }
 
 // ----- 구글 시트 연동 (진행자만) -----
@@ -2079,6 +2208,16 @@ $app.addEventListener("click", async (e) => {
     else if (act === "pts") await hostEditPoints(b.dataset.uid);
     else if (act === "kick") await hostKick(b.dataset.uid);
     else if (act === "final") showFinal();
+    else if (act === "gameask") await gameAsk();
+    else if (act === "gameping") await update(ref(db, `rooms/${roomId}/game`), { pingAt: now() });
+    else if (act === "gameend") { if (confirm("내전 진행을 끝내고 경매 화면으로 돌아갈까요? 라운드 번호와 준비 상태가 지워집니다.")) await set(ref(db, `rooms/${roomId}/game`), null); }
+    else if (act === "gready") await gameMark("ready", { s: b.dataset.s, note: b.dataset.note || "", at: now() });
+    else if (act === "gseen") {
+      const sentAt = room.game.sentAt;
+      if (b.dataset.copycode) await navigator.clipboard.writeText(b.dataset.copycode).catch(() => toast("복사하지 못했습니다. 화면의 코드를 직접 복사하세요."));
+      await gameMark("seen", sentAt);
+    }
+    else if (act === "gnotify") { await Notification.requestPermission(); document.querySelectorAll('[data-act="gnotify"]').forEach((x) => x.remove()); }
     else if (act === "pause") await hostPause();
     else if (act === "resume") await hostResume();
     else if (act === "undo") await hostUndo(b.dataset.log);
