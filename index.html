@@ -4,20 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>내전 경매</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
 <style>
-  :root { --bg:#14161a; --card:#1e2128; --line:#2f343e; --text:#e8eaed; --sub:#9aa0aa; --accent:#f5b83d; --ok:#4cc38a; --err:#ef6a6a; }
+  :root { --bg:#111317; --card:#191c22; --line:#282d36; --text:#e8eaed; --sub:#9aa0aa; --accent:#f5b83d; --ok:#4cc38a; --err:#ef6a6a; }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--text); font-variant-numeric:tabular-nums; font-family:Pretendard,-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif; }
   .narrow { max-width:760px; margin:0 auto; padding:24px 16px 80px; }
   h1 { font-size:24px; margin:4px 0; }
   h2 { font-size:16px; margin:0 0 12px; }
   .sub { color:var(--sub); font-size:14px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:16px; }
   label { display:block; font-size:13px; color:var(--sub); margin:12px 0 4px; }
-  input, textarea { width:100%; padding:10px 12px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; font-size:15px; font-family:inherit; }
+  input, textarea, select { width:100%; padding:10px 12px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; font-size:15px; font-family:inherit; }
   textarea { min-height:130px; resize:vertical; }
-  input:focus, textarea:focus { outline:none; border-color:var(--accent); }
+  input:focus, textarea:focus, select:focus { outline:none; border-color:var(--accent); }
   button { padding:9px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:14px; cursor:pointer; font-family:inherit; }
+  .topbar button { white-space:nowrap; }
   button.primary { background:var(--accent); color:#1a1a1a; border-color:var(--accent); font-weight:700; }
   button.danger { border-color:var(--err); color:var(--err); background:transparent; }
   button.small { padding:4px 8px; font-size:12px; }
@@ -31,10 +33,60 @@
   .roomrow:last-child { border-bottom:none; }
   .roomrow .btns { display:flex; gap:6px; flex:none; }
 
-  /* 방 화면 3단 레이아웃 */
-  .layout { display:grid; grid-template-columns:210px minmax(0,1fr) 280px; gap:16px; max-width:1440px; margin:0 auto; padding:16px 16px 60px; align-items:start; }
-  .side { position:sticky; top:16px; max-height:calc(100vh - 32px); overflow:auto; margin-top:0; }
-  @media (max-width:1100px) { .layout { grid-template-columns:1fr; } .side { position:static; max-height:none; } #rightCol { order:3; } }
+  .msg:empty { display:none; }
+  .layout .msg { min-height:0; }
+  [hidden] { display:none !important; }
+
+  /* 방 화면: 왼쪽 매물·관전자 / 가운데 무대·팀 / 오른쪽 결과 */
+  .layout { display:grid; grid-template-columns:266px minmax(0,1fr) 240px; gap:12px; max-width:1680px; margin:0 auto; padding:12px 16px 40px; align-items:start; }
+  .layout .card { padding:14px; margin-top:0; }
+  .layout main, #leftCol { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; }
+  .side { position:sticky; top:12px; max-height:calc(100vh - 24px); overflow:auto; }
+  @media (max-width:1100px) { .layout { grid-template-columns:minmax(0,1fr); } .layout main { order:-1; } .side { position:static; max-height:none; } }
+  #myCard:empty, #hostCtl:empty, #manage:empty { display:none; }
+  .topbar h1 { font-size:20px; display:inline; margin-right:8px; }
+
+  /* 매물 목록 */
+  .irow { display:flex; align-items:center; gap:6px; padding:5px 0 5px 9px; border-left:3px solid var(--tc,#555); margin-bottom:3px; font-size:14px; }
+  .irow .ino { color:var(--sub); font-size:12px; min-width:16px; }
+  .irow .iname { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .irow .itier { color:var(--tc); font-size:12px; white-space:nowrap; }
+  .irow .imin { color:var(--sub); font-size:12px; white-space:nowrap; }
+  .irow.next { background:rgba(245,184,61,.1); font-weight:700; }
+  .irow.sold { opacity:.4; }
+  .ihead { font-size:12px; color:var(--sub); margin:10px 0 5px; }
+  .irow.flash { animation:chipflash .8s ease-out; }
+
+  /* 방 만들기 */
+  .check { display:flex; gap:10px; align-items:flex-start; color:var(--text); font-size:15px; cursor:pointer; }
+  .check input { width:18px; height:18px; flex:none; margin:1px 0 0; accent-color:var(--accent); }
+  .check small { display:block; color:var(--sub); font-size:13px; margin-top:3px; line-height:1.5; }
+  .mins { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:6px 14px; }
+  .minrow { display:flex; align-items:center; gap:8px; margin:0; padding-left:9px; border-left:3px solid var(--tc); color:var(--text); font-size:14px; }
+  .minrow span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .minrow input { width:84px; padding:6px 8px; font-size:14px; }
+
+  /* 블라인드 입찰 */
+  .blindform { margin-top:14px; }
+  .blindform .amt { display:flex; gap:6px; }
+  .blindform input { flex:1; min-width:0; font-size:24px; font-weight:800; text-align:center; padding:8px; }
+  .blindform .go { display:flex; gap:6px; margin-top:6px; }
+  .blindform .go .primary { flex:1; font-size:16px; padding:11px; }
+  .brow { display:flex; justify-content:space-between; gap:8px; padding:5px 8px; border-radius:6px; font-size:14px; animation:hrowin .45s ease-out both; }
+  .brow b { color:var(--accent); white-space:nowrap; }
+  .brow.win { animation:hrowin .45s ease-out both, winrow .5s ease-out forwards; }
+  @keyframes winrow { to { background:rgba(245,184,61,.2); box-shadow:inset 0 0 0 1px var(--accent); font-weight:700; } }
+  .bnote { margin-top:8px; font-weight:700; color:var(--accent); font-size:14px; animation:hrowin .45s ease-out both; }
+  .iteminfo { visibility:hidden; font-size:14px; line-height:1.5; margin-bottom:12px; }
+  .iteminfo.on { visibility:visible; }
+  .iteminfo b { color:var(--sub); font-weight:400; margin-right:6px; }
+
+  /* 진행자 컨트롤 · 방 관리 */
+  .ctl { display:flex; flex-wrap:wrap; gap:6px; }
+  .ctl button { padding:8px 12px; font-size:13px; }
+  .ctl .primary { min-width:170px; }
+  summary { cursor:pointer; font-weight:700; }
+  details[open] summary { margin-bottom:12px; }
   .topbar { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
   .sound { display:flex; align-items:center; gap:8px; }
   .sound input { width:110px; padding:0; }
@@ -47,18 +99,18 @@
   .logitem.unsold { color:var(--sub); }
 
   /* 경매 무대 */
-  .stage { display:flex; gap:24px; flex-wrap:wrap; align-items:center; }
-  .cardzone { position:relative; width:300px; height:440px; flex:none; margin:0 auto; }
+  .stage { display:flex; gap:22px; flex-wrap:wrap; align-items:center; }
+  .cardzone { position:relative; width:196px; height:282px; flex:none; margin:0 auto; }
   .fxlayer { position:absolute; left:50%; top:50%; width:0; height:0; z-index:1; }
   .deck { position:absolute; inset:0; z-index:2; }
-  .dcard, .mover { position:absolute; left:20px; top:25px; width:260px; height:390px; border-radius:14px; }
+  .dcard, .mover { position:absolute; left:8px; top:8px; width:180px; height:270px; border-radius:12px; }
   .mover { z-index:3; perspective:1200px; }
   .cback { background:
       linear-gradient(135deg, rgba(255,255,255,.06), transparent 40%),
       repeating-linear-gradient(0deg, rgba(255,255,255,.035) 0 2px, transparent 2px 6px),
       linear-gradient(160deg,#2b303c,#14171e);
     border:1px solid #3d4452; border-radius:14px; box-shadow:0 6px 18px rgba(0,0,0,.45); }
-  .cback::after { content:""; position:absolute; left:50%; top:50%; width:70px; height:70px; transform:translate(-50%,-50%) rotate(45deg); border:2px solid rgba(245,184,61,.6); box-shadow:0 0 18px rgba(245,184,61,.25), inset 0 0 18px rgba(245,184,61,.15); }
+  .cback::after { content:""; position:absolute; left:50%; top:50%; width:48px; height:48px; transform:translate(-50%,-50%) rotate(45deg); border:2px solid rgba(245,184,61,.6); box-shadow:0 0 18px rgba(245,184,61,.25), inset 0 0 18px rgba(245,184,61,.15); }
   .glow { position:absolute; inset:0; border-radius:14px; box-shadow:var(--gs); opacity:0; transform:translateZ(-2px); }
   .prism .glow { animation:hue 2.4s linear infinite; }
   @keyframes hue { to { filter:hue-rotate(360deg); } }
@@ -71,40 +123,38 @@
   .flash { position:absolute; inset:-60px; background:radial-gradient(circle, var(--tc) 0%, transparent 62%); opacity:0; pointer-events:none; z-index:4; mix-blend-mode:screen; }
   .player { position:absolute; inset:0; background-size:cover; background-position:center; }
   .pshade { position:absolute; inset:0; background:linear-gradient(180deg, rgba(0,0,0,.05) 25%, rgba(0,0,0,.88) 68%); }
-  .pinfo { position:absolute; left:0; right:0; bottom:0; padding:16px; display:flex; flex-direction:column; gap:6px; }
+  .pinfo { position:absolute; left:0; right:0; bottom:0; padding:12px; display:flex; flex-direction:column; gap:6px; }
   .ptier { align-self:flex-start; padding:2px 10px; border-radius:20px; font-size:12px; font-weight:700; border:1px solid var(--tc); color:var(--tc); background:rgba(0,0,0,.55); }
-  .pname { font-size:26px; font-weight:800; word-break:break-all; text-shadow:0 2px 8px rgba(0,0,0,.7); }
-  .pline { font-size:13px; color:#d7dbe2; } .pline b { color:#9aa0aa; margin-right:4px; font-weight:400; }
-  .pintro { font-size:13px; color:#c3c7cf; line-height:1.45; max-height:58px; overflow:hidden; }
+  .pname { font-size:20px; line-height:1.2; font-weight:800; word-break:break-all; text-shadow:0 2px 8px rgba(0,0,0,.7); }
   .stamp { position:absolute; left:50%; top:42%; transform:translate(-50%,-50%) rotate(-12deg); z-index:5; padding:6px 18px; border:3px solid; border-radius:8px; font-size:26px; font-weight:900; background:rgba(0,0,0,.55); }
   .stamp.sold { color:var(--accent); border-color:var(--accent); }
   .stamp.unsold { color:var(--err); border-color:var(--err); }
   .spark { position:absolute; left:-3px; top:-3px; width:6px; height:6px; border-radius:50%; background:var(--c); box-shadow:0 0 10px var(--c), 0 0 20px var(--c); }
 
   .bidpanel { flex:1; min-width:240px; }
+  .bidgrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(150px,210px); gap:20px; }
+  @media (max-width:620px) { .bidgrid { grid-template-columns:minmax(0,1fr); } }
   .price { font-size:44px; font-weight:800; color:var(--accent); line-height:1.1; }
   .bidder { font-size:15px; color:var(--sub); min-height:22px; margin-top:4px; }
-  .timerbar { height:10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; margin-top:16px; overflow:hidden; }
+  .timerbar { height:8px; background:var(--bg); border:1px solid var(--line); border-radius:6px; margin-top:10px; overflow:hidden; }
   #timerFill { height:100%; width:100%; background:var(--accent); }
-  .timertext { font-size:22px; font-weight:700; margin-top:8px; }
+  .timertext { font-size:20px; font-weight:700; margin-top:6px; }
   .timertext.hot { color:var(--err); }
-  .bidbtns { display:flex; gap:8px; margin-top:16px; flex-wrap:wrap; }
-  .bidbtns button { flex:1; font-size:18px; font-weight:700; padding:14px 8px; }
+  .bidbtns { display:flex; gap:6px; margin-top:12px; flex-wrap:wrap; }
+  .bidbtns button { flex:1; font-size:17px; font-weight:700; padding:11px 8px; white-space:nowrap; }
   .result { padding:12px 14px; border-radius:10px; background:var(--bg); border:1px solid var(--line); margin-bottom:12px; font-size:16px; line-height:1.5; }
 
-  .teams { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; }
-  .team { border:1px solid var(--line); border-radius:10px; padding:12px; background:var(--bg); }
+  .teams { display:grid; grid-template-columns:repeat(auto-fill,minmax(max(160px,23%),1fr)); gap:8px; }
+  .team { border:1px solid var(--line); border-radius:8px; padding:9px 11px; background:var(--bg); }
   .team.me { border-color:var(--accent); }
   .team.empty { color:var(--sub); border-style:dashed; }
   .tname { font-weight:700; display:flex; justify-content:space-between; gap:6px; align-items:center; }
+  .tname > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .tpts { color:var(--accent); font-size:14px; font-weight:700; white-space:nowrap; }
-  .tmem { font-size:13px; padding:4px 0; border-top:1px solid var(--line); margin-top:6px; display:flex; justify-content:space-between; }
+  .tmem { font-size:13px; line-height:1.4; padding:1px 0; margin-top:2px; display:flex; justify-content:space-between; }
   .tmem.free { color:var(--sub); }
-  .tctl { display:flex; gap:6px; margin-top:8px; }
-  .items { display:flex; flex-wrap:wrap; gap:6px; }
-  .chip { padding:4px 10px; border-radius:6px; background:var(--bg); border:1px solid var(--line); border-left:3px solid var(--tc,#555); font-size:13px; }
-  .chip.sold { opacity:.45; text-decoration:line-through; }
-  .chip.unsold { color:var(--err); }
+  .tctl { display:flex; gap:4px; margin-top:4px; }
+  .tctl button { padding:2px 7px !important; font-size:11px !important; }
 
   .code { font-family:Consolas,monospace; font-size:24px; letter-spacing:4px; color:var(--accent); }
   .code.blur { filter:blur(9px); transition:filter .15s; user-select:none; }
@@ -140,7 +190,6 @@
   @keyframes specin { from { transform:translateX(-24px); opacity:0; background:rgba(245,184,61,.25); } to { transform:none; opacity:1; background:transparent; } }
   .logitem.new { animation:login .7s ease-out; }
   @keyframes login { 0% { transform:translateX(30px); opacity:0; background:rgba(245,184,61,.3); } 60% { opacity:1; } 100% { transform:none; background:transparent; } }
-  .chip.flash { animation:chipflash .8s ease-out; }
   @keyframes chipflash { 0% { transform:scale(1.15); box-shadow:0 0 12px var(--tc,#888); } 100% { transform:none; box-shadow:none; } }
 
   .toast { position:fixed; left:50%; top:18px; transform:translateX(-50%); z-index:100; padding:12px 22px; border-radius:10px; font-weight:700; font-size:16px; background:#3a1f24; border:1px solid var(--err); color:#ffd7d7; box-shadow:0 8px 30px rgba(0,0,0,.5); animation:toastin .35s ease-out; }
@@ -160,7 +209,8 @@
   .fteam .fsum { margin-top:8px; font-size:13px; color:var(--sub); display:flex; justify-content:space-between; }
 
   /* 입찰 기록 */
-  .bidhist { margin-top:14px; max-height:150px; overflow:auto; border-top:1px solid var(--line); padding-top:8px; }
+  .bidhist { max-height:260px; overflow:auto; border-left:1px solid var(--line); padding-left:16px; }
+  @media (max-width:620px) { .bidhist { border-left:0; padding-left:0; } }
   .hrow { display:flex; justify-content:space-between; font-size:14px; padding:3px 0; color:var(--sub); }
   .hrow:first-child { color:var(--text); font-weight:700; }
   .hrow .hp { color:var(--accent); }
@@ -169,7 +219,7 @@
 
   /* 팀장 카드 추가 정보 */
   .tier-b { display:inline-block; font-size:11px; padding:1px 7px; border-radius:10px; border:1px solid var(--tc); color:var(--tc); margin-left:6px; font-weight:700; vertical-align:middle; }
-  .pbar { height:5px; background:#2a2e37; border-radius:3px; margin:8px 0 4px; overflow:hidden; }
+  .pbar { height:4px; background:#2a2e37; border-radius:3px; margin:6px 0 4px; overflow:hidden; }
   .pbar > div { height:100%; background:var(--accent); border-radius:3px; }
   .tstate { display:flex; justify-content:space-between; align-items:center; font-size:12px; color:var(--sub); }
   .pill { font-size:11px; padding:1px 8px; border-radius:10px; font-weight:700; }
@@ -181,10 +231,10 @@
 
   /* 내 정보 */
   .mycard { border-color:var(--accent); background:linear-gradient(135deg, rgba(245,184,61,.08), var(--card) 55%); }
-  .myhead { display:flex; justify-content:space-between; align-items:flex-end; gap:10px; }
-  .mypts { font-size:32px; font-weight:800; color:var(--accent); line-height:1; }
-  .mymem { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
-  .mymem span { padding:5px 10px; border-radius:6px; background:var(--bg); border:1px solid var(--line); font-size:13px; }
+  .layout .mycard { display:flex; align-items:center; flex-wrap:wrap; gap:8px 18px; padding:10px 14px; }
+  .mypts { font-size:26px; font-weight:800; color:var(--accent); line-height:1; }
+  .mymem { display:flex; gap:6px; flex-wrap:wrap; margin-left:auto; }
+  .mymem span { padding:4px 10px; border-radius:6px; background:var(--bg); border:1px solid var(--line); font-size:13px; }
   .mymem span.free { color:var(--sub); border-style:dashed; }
 
   /* 연결 상태 */
@@ -197,10 +247,11 @@
   .bc-exit { display:none; position:fixed; right:12px; top:12px; z-index:70; opacity:.08; transition:opacity .2s; }
   .bc-exit:hover { opacity:1; }
   body.broadcast .bc-exit { display:block; }
-  body.broadcast #leftCol, body.broadcast #hostCtl, body.broadcast #manage, body.broadcast .sound,
-  body.broadcast .bidbtns, body.broadcast #bidInfo, body.broadcast #myCard, body.broadcast .tctl, body.broadcast .rolebox { display:none !important; }
-  body.broadcast .layout { grid-template-columns:minmax(0,1fr) 300px; max-width:none; }
-  body.broadcast h1#rTitle { font-size:30px; }
+  body.broadcast #specCard, body.broadcast #hostCtl, body.broadcast #manage, body.broadcast .sound,
+  body.broadcast .bidbtns, body.broadcast .blindform, body.broadcast #bidInfo, body.broadcast #myCard, body.broadcast .tctl, body.broadcast .rolebox { display:none !important; }
+  body.broadcast .layout { max-width:none; grid-template-columns:270px minmax(0,1fr) 290px; }
+  @media (min-width:1800px) { body.broadcast .layout { zoom:1.25; } }
+  body.broadcast h1#rTitle { font-size:28px; }
   body.broadcast .price { font-size:60px; }
   body.broadcast .bidhist { max-height:260px; }
 
@@ -387,8 +438,12 @@ function diffEvents(p, r) {
   const pi = p.items || {};
   ev.changedItems = new Set(Object.keys(r.items || {}).filter((k) => pi[k] && pi[k].status !== r.items[k].status));
   const pa = p.auction || {}, ra = r.auction || {};
-  if (pa.phase === "bidding" && ra.phase === "bidding" && pa.nonce === ra.nonce && ra.price !== pa.price && ra.bidder) {
+  if (pa.phase === "bidding" && ra.phase === "bidding" && pa.nonce === ra.nonce && ra.bidder && (ra.price !== pa.price || ra.bidder !== pa.bidder)) {
     ev.bid = { from: pa.price, to: ra.price, bidder: ra.bidder, prevBidder: pa.bidder };
+  }
+  if (pa.phase === "bidding" && pa.key && pa.nonce === ra.nonce) {
+    ev.submitted = Object.keys(ra.submitted || {}).filter((k) => !(pa.submitted || {})[k]);
+    ev.tieRound = pa.key !== ra.key;
   }
   if (pa.phase === "bidding" && ra.phase !== "bidding" && ra.lastResult) ev.ended = ra.lastResult;
   if (pa.phase === "bidding" && ra.phase === "bidding" && pa.nonce === ra.nonce && !!pa.paused !== !!ra.paused) ev.pause = !!ra.paused;
@@ -421,21 +476,27 @@ function cfg(s) {
     title: s.title, captainCount: s.captainCount, startPoints: s.startPoints,
     timerSec: s.timerSec || 20, startPrice: s.startPrice || 0,
     steps: s.steps || [10, 20, 30], teamSize: s.teamSize || 2,
+    blind: !!s.blind, orderOpen: !!s.orderOpen,
   };
 }
+const minOf = (it, s) => it.min ?? s.startPrice;                         // 매물별 최저가 (없으면 공통 시작가)
+const ordOf = ([id, v]) => v.ord ?? (parseInt(id.slice(1), 10) || 0);    // 매물 순서
+const byOrder = (x, y) => ordOf(x) - ordOf(y);
+const splitLine = (line) => (line.includes("\t") ? line.split("\t") : line.split("|")).map((x) => x.trim());
 
 function parseItems(text) {
   const items = {};
   let n = 0;
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
-    const parts = (line.includes("\t") ? line.split("\t") : line.split("|")).map((p) => p.trim());
+    const parts = splitLine(line);
     if (!parts[0] || parts[0] === "닉네임") continue;
     n++;
+    const min = parseInt(parts[4], 10);
     items["i" + String(n).padStart(3, "0")] = {
       name: parts[0].slice(0, 30), tier: (parts[1] || "").slice(0, 20),
       pref: (parts[2] || "").slice(0, 60), intro: (parts[3] || "").slice(0, 200),
-      status: "waiting",
+      status: "waiting", ord: n, ...(min >= 0 ? { min } : {}),
     };
   }
   return items;
@@ -521,10 +582,56 @@ function leaveRoomState() {
 async function deleteRoom(id, codes) {
   if (!confirm(`'${codes.title || "이 방"}'을(를) 삭제할까요? 모든 참가자가 방에서 나가게 되고, 되돌릴 수 없습니다.`)) return false;
   const up = { [`rooms/${id}`]: null, [`hostRooms/${uid}/${id}`]: null };
+  await update(ref(db), { [`blind/${id}`]: null }).catch(() => {});
   if (codes.captainCode) up[`codes/${codes.captainCode}`] = null;
   if (codes.spectatorCode) up[`codes/${codes.spectatorCode}`] = null;
   try { await update(ref(db), up); return true; }
   catch (e) { console.error(e); alert("삭제에 실패했습니다: " + (e.code || e.message)); return false; }
+}
+
+// ===== 방 만들기 · 설정 수정이 함께 쓰는 입력칸 (p = "s" 또는 "e") =====
+function ruleFields(p, s) {
+  return `
+    <label class="check"><input id="${p}Blind" type="checkbox" ${s.blind ? "checked" : ""}><span><b>블라인드 경매</b><small>팀장들이 금액을 몰래 적어 내고, 한꺼번에 공개해서 가장 높은 금액이 가져갑니다. 10 P 단위로 입력합니다.</small></span></label>
+    <label>매물이 나오는 순서</label>
+    <select id="${p}Order">
+      <option value="random" ${s.orderOpen ? "" : "selected"}>랜덤 뽑기 (순서 비공개)</option>
+      <option value="list" ${s.orderOpen ? "selected" : ""}>매물 목록에 적은 순서대로 (모두에게 공개)</option>
+      <option value="shuffle">지금 한 번 섞고 그 순서를 공개</option>
+    </select>`;
+}
+function wireFields(p) {
+  const toggle = () => { $(p + "Steps").hidden = $(p + "Blind").checked; };
+  $(p + "Blind").onchange = toggle;
+  toggle();
+  // 매물마다 최저가 칸을 만들고, 입력하면 목록의 5번째 칸에 써 넣음
+  const ta = $(p + "Items"), box = $(p + "Mins");
+  const draw = () => {
+    box.innerHTML = ta.value.split("\n").map((line, i) => {
+      const c = splitLine(line);
+      if (!c[0] || c[0] === "닉네임") return "";
+      return `<label class="minrow" style="--tc:${TIERS[tierIndex(c[1])].color}"><span>${esc(c[0])}</span><input type="number" min="0" step="10" data-line="${i}" value="${esc(c[4] || "")}" placeholder="시작가"></label>`;
+    }).join("") || `<div class="sub">매물을 적으면 여기에서 한 명씩 최저가를 정할 수 있습니다.</div>`;
+  };
+  ta.oninput = draw;
+  box.oninput = (e) => {
+    const lines = ta.value.split("\n"), i = Number(e.target.dataset.line);
+    const c = splitLine(lines[i]);
+    while (c.length < 5) c.push("");
+    c[4] = e.target.value;
+    lines[i] = c.join(lines[i].includes("\t") ? "\t" : " | ");
+    ta.value = lines.join("\n");
+  };
+  draw();
+}
+// 순서를 섞는 옵션이면 매물 번호를 섞어 둠. 순서 공개 여부를 돌려줌
+function applyOrder(p, items) {
+  const mode = $(p + "Order").value;
+  if (mode === "shuffle") {
+    const ords = shuffle(items.map((it) => it.ord));
+    items.forEach((it, i) => { it.ord = ords[i]; });
+  }
+  return mode !== "random";
 }
 
 // ===== 방 설정 =====
@@ -533,6 +640,7 @@ function renderSetup() {
     <div class="narrow">
     <h1>방 만들기</h1>
     <div class="card">
+      <h2>기본 설정</h2>
       <label>방 제목</label>
       <input id="sTitle" maxlength="30" value="내전 경매">
       <div class="row">
@@ -540,22 +648,32 @@ function renderSetup() {
         <div><label>팀장 기본 포인트</label><input id="sPoints" type="number" min="0" step="10" value="200"></div>
         <div><label>팀당 팀원 수 (팀장 제외)</label><input id="sTeamSize" type="number" min="1" max="10" value="2"></div>
       </div>
-      <div class="sub" style="margin-top:6px">팀장별 포인트는 팀장이 입장한 뒤 팀 현황에서 따로 바꿀 수 있습니다.</div>
+    </div>
+    <div class="card">
+      <h2>경매 방식</h2>
+      ${ruleFields("s", {})}
       <div class="row">
-        <div><label>마지막 입찰 후 제한시간 (초)</label><input id="sTimer" type="number" min="5" max="120" value="20"></div>
-        <div><label>시작가</label><input id="sStartPrice" type="number" min="0" value="0"></div>
+        <div><label>입찰 제한시간 (초)</label><input id="sTimer" type="number" min="5" max="120" value="20"></div>
+        <div><label>공통 시작가 (최저가를 안 정한 매물)</label><input id="sStartPrice" type="number" min="0" step="10" value="0"></div>
       </div>
-      <label>입찰 단위 버튼 3개 (현재가에 더해지는 금액)</label>
-      <div class="row">
-        <input id="sStep1" type="number" min="1" value="10">
-        <input id="sStep2" type="number" min="1" value="20">
-        <input id="sStep3" type="number" min="1" value="30">
+      <div id="sSteps">
+        <label>입찰 단위 버튼 3개 (현재가에 더해지는 금액)</label>
+        <div class="row">
+          <input id="sStep1" type="number" min="1" value="10">
+          <input id="sStep2" type="number" min="1" value="20">
+          <input id="sStep3" type="number" min="1" value="30">
+        </div>
       </div>
+    </div>
+    <div class="card">
+      <h2>팀장과 매물</h2>
       <label>팀장 정보 (선택, 한 줄에 한 명)</label>
-      <textarea id="sCapInfo" style="min-height:80px" placeholder="닉네임 | 티어 | 시작 포인트&#10;예) 참참붕어빵 | 이터니티 | 800&#10;팀장이 같은 닉네임으로 입장하면 티어가 표시되고 포인트가 자동으로 설정됩니다. 포인트를 비우면 기본 포인트를 씁니다."></textarea>
+      <textarea id="sCapInfo" style="min-height:80px" placeholder="닉네임 | 티어 | 시작 포인트&#10;예) 참참붕어빵 | 이터니티 | 150&#10;팀장이 같은 닉네임으로 입장하면 티어와 포인트가 자동으로 적용됩니다."></textarea>
       <label>매물 목록 (한 줄에 한 명)</label>
-      <textarea id="sItems" placeholder="구글 시트에서 [닉네임 | 티어 | 선호실험체 | 자기소개] 열을 복사해 붙여넣거나,&#10;닉네임 | 티어 | 선호실험체 | 자기소개 형식으로 한 줄씩 적으세요.&#10;(닉네임만 적어도 됩니다. 티어가 없으면 언랭 카드로 나옵니다)"></textarea>
-      <div class="row" style="margin-top:14px">
+      <textarea id="sItems" placeholder="구글 시트에서 [닉네임 | 티어 | 선호실험체 | 자기소개] 열을 복사해 붙여넣으세요.&#10;5번째 칸에 최저가를 적어도 되고, 아래에서 한 명씩 정해도 됩니다."></textarea>
+      <label>매물별 최저가 (비워 두면 공통 시작가)</label>
+      <div id="sMins" class="mins"></div>
+      <div class="row" style="margin-top:18px">
         <button id="btnBack">뒤로</button>
         <button class="primary" id="btnCreate">방 만들기</button>
       </div>
@@ -563,6 +681,7 @@ function renderSetup() {
     </div>
     </div>
   `;
+  wireFields("s");
   $("btnBack").onclick = () => renderHome();
   $("btnCreate").onclick = onCreate;
 }
@@ -591,6 +710,9 @@ async function onCreate() {
   if (steps.some((v) => !(v >= 1))) return setMsg("입찰 단위는 1 이상의 숫자 3개를 입력하세요.");
   if (Object.keys(items).length === 0) return setMsg("매물을 한 명 이상 입력하세요.");
 
+  const blind = $("sBlind").checked;
+  const orderOpen = applyOrder("s", Object.values(items));
+
   btn.disabled = true;
   setMsg("방을 만드는 중...", "ok");
   try {
@@ -600,7 +722,7 @@ async function onCreate() {
     await set(ref(db, `rooms/${id}`), {
       host: uid,
       createdAt: serverTimestamp(),
-      settings: { title, captainCount, startPoints, teamSize, timerSec, startPrice, steps, captainInfo },
+      settings: { title, captainCount, startPoints, teamSize, timerSec, startPrice, steps, captainInfo, blind, orderOpen },
       seats,
       items,
       auction: { phase: "idle" },
@@ -715,13 +837,13 @@ async function enterRoom(id) {
 function buildSkeleton() {
   $app.innerHTML = `
   <div class="layout" id="roomRoot">
-    <aside class="card side" id="leftCol">
-      <h2>관전자 <span class="sub" id="specCount"></span></h2>
-      <div id="specList"></div>
+    <aside class="side" id="leftCol">
+      <div class="card"><h2>매물 <span class="sub" id="itemStat"></span></h2><div id="items"></div></div>
+      <div class="card" id="specCard"><h2>관전자 <span class="sub" id="specCount"></span></h2><div id="specList"></div></div>
     </aside>
     <main>
       <div class="topbar">
-        <div><h1 id="rTitle"></h1><div class="sub"><span class="rolebox">내 역할 <span class="badge" id="rRole"></span></span><span class="conn" id="connPill" style="display:none"></span></div></div>
+        <div><h1 id="rTitle"></h1><span class="badge rolebox" id="rRole"></span><span class="conn" id="connPill" style="display:none"></span></div>
         <div class="sound">
           <button id="btnSound"></button>
           <input id="vol" type="range" min="0" max="1" step="0.05">
@@ -729,11 +851,10 @@ function buildSkeleton() {
           <button data-act="leave">나가기</button>
         </div>
       </div>
-      <div class="card"><div class="stage"><div class="cardzone" id="cardZone"></div><div class="bidpanel" id="bidPanel"></div></div></div>
+      <div class="card" id="stageCard"><div class="stage"><div class="cardzone" id="cardZone"></div><div class="bidpanel" id="bidPanel"></div></div></div>
       <div id="myCard"></div>
       <div id="hostCtl"></div>
       <div class="card"><h2 id="teamTitle"></h2><div class="teams" id="teams"></div></div>
-      <div class="card"><h2>매물 현황</h2><div class="sub" id="itemStat" style="margin-bottom:8px"></div><div class="items" id="items"></div></div>
       <div id="manage"></div>
     </main>
     <aside class="card side" id="rightCol">
@@ -773,7 +894,7 @@ function renderRoom() {
   const isHost = myRole === "host";
   const a = room.auction || { phase: "idle" };
   const bidding = a.phase === "bidding";
-  const items = Object.entries(room.items || {}).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([id, v]) => ({ id, ...v }));
+  const items = Object.entries(room.items || {}).sort(byOrder).map(([id, v]) => ({ id, ...v }));
   const waiting = items.filter((i) => i.status === "waiting");
   const unsold = items.filter((i) => i.status === "unsold");
 
@@ -799,6 +920,8 @@ function renderRoom() {
       playSfx("outbid", true);
     }
   }
+  if (ev.submitted && ev.submitted.length) { ev.submitted.forEach((c) => markFx("team_" + c, 600)); playSfx("land", true); }
+  if (ev.tieRound) toast(`동점! ${Object.keys(a.tied).map((c) => room.captains[c]?.name).join(", ")} 팀장이 다시 입찰합니다`, "info");
   if (ev.ended && ev.ended.result === "sold" && ev.ended.winner) {
     arriving = { itemId: ev.ended.itemId, winner: ev.ended.winner };
     setTimeout(landArrival, 3200); // 혹시 연출이 끊겨도 팀 칸은 반드시 표시
@@ -832,14 +955,12 @@ function renderRoom() {
   // 진행자 컨트롤
   $("hostCtl").innerHTML = isHost ? `
     <div class="card">
-      <h2>진행자 컨트롤</h2>
-      <div class="row">
-        <button class="primary" data-act="draw" ${bidding || waiting.length === 0 || !Object.values(room.captains || {}).some((c) => (c.teamCount || 0) < s.teamSize) ? "disabled" : ""}>카드 뽑기 (남은 ${waiting.length}명)</button>
+      <div class="ctl">
+        <button class="primary" data-act="draw" ${bidding || waiting.length === 0 || !Object.values(room.captains || {}).some((c) => (c.teamCount || 0) < s.teamSize) ? "disabled" : ""}>${s.orderOpen ? "다음 매물" : "카드 뽑기"} (남은 ${waiting.length}명)</button>
+        ${bidding && a.blind ? `<button data-act="blindopen" ${a.bidsAt || a.paused || now() < a.revealUntil ? "disabled" : ""}>지금 공개</button>` : ""}
         <button data-act="${bidding && a.paused ? "resume" : "pause"}" ${!bidding || (!a.paused && now() < a.revealUntil) ? "disabled" : ""}>${bidding && a.paused ? "재개" : "일시정지"}</button>
-        <button class="danger" data-act="cancel" ${bidding ? "" : "disabled"}>이 매물 중단(유찰)</button>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button data-act="requeue" ${bidding || unsold.length === 0 ? "disabled" : ""}>유찰 ${unsold.length}명 재경매 대기로</button>
+        <button class="danger" data-act="cancel" ${bidding ? "" : "disabled"}>매물 중단(유찰)</button>
+        <button data-act="requeue" ${bidding || unsold.length === 0 ? "disabled" : ""}>유찰 ${unsold.length}명 재경매</button>
         <button data-act="randomassign" ${bidding || waiting.length > 0 || unsold.length === 0 ? "disabled" : ""}>유찰 ${unsold.length}명 랜덤 배정</button>
         <button data-act="editsettings" ${bidding ? "disabled" : ""}>설정 수정</button>
       </div>
@@ -858,7 +979,7 @@ function renderRoom() {
     if (!c) return `<div class="team empty"><div class="tname"><span>${k}. 대기 중...</span></div></div>`;
     const team = Object.entries(c.team || {});
     const slots = Array.from({ length: s.teamSize }, (_, i) => {
-      if (!team[i]) return `<div class="tmem free"><span>빈 자리</span><span>-</span></div>`;
+      if (!team[i]) return `<div class="tmem free"><span>빈 자리</span></div>`;
       const [iid, m] = team[i];
       const pending = arriving && arriving.itemId === iid ? " pending" : "";
       return `<div class="tmem${pending}${fxc("slot_" + iid, "arrived")}" data-slot="${esc(iid)}" style="${fxs("slot_" + iid)}"><span>${esc(m.name)}</span><span>${fmt(m.price)} P</span></div>`;
@@ -872,10 +993,15 @@ function renderRoom() {
     const tier = info && info.tier ? TIERS[tierIndex(info.tier)] : null;
     const full = (c.teamCount || 0) >= s.teamSize;
     let pill = "";
-    if (bidding) {
+    if (bidding && a.blind) {
+      if (full) pill = `<span class="pill full">팀 완성</span>`;
+      else if (!canBlind(cid, c, a, s)) pill = a.tied && !a.tied[cid] ? "" : `<span class="pill no">포인트 부족</span>`;
+      else if ((a.submitted || {})[cid]) pill = `<span class="pill top">제출 완료</span>`;
+      else if (!a.bidsAt) pill = `<span class="pill can">${a.tied ? "재입찰 중" : "고민 중"}</span>`;
+    } else if (bidding) {
       if (a.bidder === cid) pill = `<span class="pill top">최고 입찰</span>`;
       else if (full) pill = `<span class="pill full">팀 완성</span>`;
-      else if (c.points >= a.price + Math.min(...s.steps)) pill = `<span class="pill can">입찰 가능</span>`;
+      else if (c.points >= a.price + (!a.bidder && a.price > 0 ? 0 : Math.min(...s.steps))) pill = `<span class="pill can">입찰 가능</span>`;
       else pill = `<span class="pill no">포인트 부족</span>`;
     } else if (full) pill = `<span class="pill full">팀 완성</span>`;
     const base = c.base || s.startPoints || 1;
@@ -898,26 +1024,31 @@ function renderRoom() {
     const myTeam = Object.values(me.team || {});
     const info = capInfo(s, me.name);
     const tier = info && info.tier ? TIERS[tierIndex(info.tier)] : null;
-    const base = me.base || s.startPoints || 1;
     $("myCard").innerHTML = `
       <div class="card mycard">
-        <div class="myhead">
-          <div><div class="sub">내 팀</div><b style="font-size:18px">${esc(me.name)}</b>${tier ? `<span class="tier-b" style="--tc:${tier.color}">${esc(info.tier)}</span>` : ""}</div>
-          <div style="text-align:right"><div class="sub">남은 포인트</div><div class="mypts"><span data-count="pts_${esc(uid)}">${fmt(showVal("pts_" + uid, me.points))}</span> P</div></div>
-        </div>
-        <div class="pbar"><div data-bar="pts_${esc(uid)}" data-base="${base}" style="width:${Math.max(0, Math.min(100, (showVal("pts_" + uid, me.points) / base) * 100))}%"></div></div>
+        <div><span class="sub">내 팀</span> <b>${esc(me.name)}</b>${tier ? `<span class="tier-b" style="--tc:${tier.color}">${esc(info.tier)}</span>` : ""}</div>
+        <div class="mypts"><span data-count="pts_${esc(uid)}">${fmt(showVal("pts_" + uid, me.points))}</span> P</div>
         <div class="mymem">${Array.from({ length: s.teamSize }, (_, i) => myTeam[i]
           ? `<span>${esc(myTeam[i].name)} · ${fmt(myTeam[i].price)} P</span>`
           : `<span class="free">빈 자리</span>`).join("")}</div>
       </div>`;
   } else $("myCard").innerHTML = "";
 
-  // 매물 현황
-  $("itemStat").textContent = `대기 ${waiting.length} · 낙찰 ${items.filter((i) => i.status === "sold").length} · 유찰 ${unsold.length}`;
-  $("items").innerHTML = items.map((i) => {
-    const t = TIERS[tierIndex(i.tier)];
-    return `<span class="chip ${i.status === "sold" ? "sold" : i.status === "unsold" ? "unsold" : ""}${fxc("chip_" + i.id, "flash")}" style="--tc:${t.color};${fxs("chip_" + i.id)}" title="${esc(t.name)}">${esc(i.name)}</span>`;
-  }).join("");
+  // 매물 목록 (왼쪽): 순서 공개면 나올 순서대로, 아니면 티어 높은 순
+  const sold = items.filter((i) => i.status === "sold");
+  const byTier = (x, y) => tierIndex(y.tier) - tierIndex(x.tier);
+  const itemRow = (i, no, cls = "") => {
+    const t = TIERS[tierIndex(i.tier)], min = minOf(i, s);
+    return `<div class="irow ${cls}${fxc("chip_" + i.id, "flash")}" style="--tc:${t.color};${fxs("chip_" + i.id)}">${no}<span class="iname">${esc(i.name)}</span><span class="itier">${esc(i.tier || t.name)}</span>${min > 0 && i.status !== "sold" ? `<span class="imin">${fmt(min)} P~</span>` : ""}</div>`;
+  };
+  const group = (title, html) => (html ? `<div class="ihead">${title}</div>${html}` : "");
+  $("itemStat").textContent = `대기 ${waiting.length} · 낙찰 ${sold.length} · 유찰 ${unsold.length}`;
+  $("items").innerHTML =
+    group(s.orderOpen ? "나오는 순서" : "남은 매물 (순서는 랜덤)", s.orderOpen
+      ? waiting.map((i, n) => itemRow(i, `<span class="ino">${n + 1}</span>`, n === 0 ? "next" : "")).join("")
+      : [...waiting].sort(byTier).map((i) => itemRow(i, "")).join("")) +
+    group("유찰", unsold.map((i) => itemRow(i, "")).join("")) +
+    group("낙찰", sold.map((i) => itemRow(i, "", "sold")).join(""));
 
   // 최근 결과 (오른쪽)
   const logs = Object.entries(room.log || {});
@@ -934,15 +1065,15 @@ function renderRoom() {
   // 방 관리 (진행자, 맨 아래)
   if (isHost && hostCodes && !$("codeBox")) {
     $("manage").innerHTML = `
-      <div class="card" id="codeBox">
-        <h2>방 관리</h2>
+      <details class="card" id="codeBox" ${joinedCount < s.captainCount ? "open" : ""}>
+        <summary>방 관리 · 초대 코드 · 시트 연동</summary>
         <div class="sub">초대 코드는 마우스를 올려야 보입니다.</div>
         <div class="row">
           <div class="codebox"><div><div class="sub">팀장용</div><div class="code blur">${esc(hostCodes.captainCode)}</div></div><button data-copy="${esc(hostCodes.captainCode)}">복사</button></div>
           <div class="codebox"><div><div class="sub">관전용</div><div class="code blur">${esc(hostCodes.spectatorCode)}</div></div><button data-copy="${esc(hostCodes.spectatorCode)}">복사</button></div>
         </div>
         <h2 style="margin-top:22px">방송용 화면 주소</h2>
-        <div class="sub">OBS 브라우저 소스에 넣으면 관전자로 자동 입장해서 방송용 화면(버튼 없이 카드·가격·팀 현황만)이 나옵니다. 너비 1920, 높이 1080을 권장합니다.</div>
+        <div class="sub">OBS 브라우저 소스에 넣으면 관전자로 자동 입장해서 방송용 화면(버튼 없이 카드·가격·매물·팀 현황만)이 나옵니다. 너비 1920, 높이 1080을 권장합니다.</div>
         <div class="codebox"><div><div class="code blur" style="font-size:13px;letter-spacing:0;word-break:break-all">${esc(broadcastUrl())}</div></div><button data-copy="${esc(broadcastUrl())}">복사</button></div>
         <h2 style="margin-top:22px">구글 시트 연동</h2>
         <div class="sub">낙찰·유찰·재경매 때마다 시트의 '경매 매물 현황'과 '게임 현황'에 자동으로 반영합니다. 이 컴퓨터(진행자 브라우저)에만 저장됩니다.</div>
@@ -959,7 +1090,7 @@ function renderRoom() {
         </div>
         <div id="hookMsg" class="msg"></div>
         <div class="row" style="margin-top:14px"><button class="danger" style="flex:none" data-act="delroom">방 삭제</button></div>
-      </div>`;
+      </details>`;
     const h = loadHook();
     $("hookUrl").value = h.url || "";
     $("hookSecret").value = h.secret || "";
@@ -1147,8 +1278,6 @@ function playerFace(item, tier) {
       <div class="pinfo" style="--tc:${tier.color}">
         <span class="ptier">${esc(item.tier || tier.name)}</span>
         <div class="pname">${esc(item.name)}</div>
-        ${item.pref ? `<div class="pline"><b>선호</b>${esc(item.pref)}</div>` : ""}
-        ${item.intro ? `<div class="pintro">${esc(item.intro)}</div>` : ""}
       </div>
     </div>`;
 }
@@ -1281,22 +1410,27 @@ function spawnSparks(L, big) {
 function renderBidPanel(s, a, items, myRole, ev = {}) {
   const panel = $("bidPanel");
   if (a.phase === "bidding") {
+    const it = (room.items || {})[a.itemId] || {};
+    const info = `<div class="iteminfo" id="itemInfo">
+      ${it.pref ? `<div><b>선호</b>${esc(it.pref)}</div>` : ""}${it.intro ? `<div><b>소개</b>${esc(it.intro)}</div>` : ""}</div>`;
+    if (a.blind) return renderBlindPanel(panel, a, s, myRole, info);
     const pkey = "price_" + a.nonce;
     if (panel.dataset.nonce !== String(a.nonce)) {
       panel.dataset.nonce = a.nonce;
       countTo(pkey, a.price);
-      panel.innerHTML = `
+      panel.innerHTML = `<div class="bidgrid"><div>
+        ${info}
         <div class="sub">현재가</div>
         <div><span class="price" id="priceBox"><span data-count="${pkey}">${fmt(a.price)}</span> P</span></div>
         <div class="bidder" id="bidderLine"></div>
         <div class="timerbar" id="timerBar"><div id="timerFill"></div></div>
         <div class="timertext" id="timerText"></div>
         ${myRole === "captain" ? `
-          <div class="bidbtns">${s.steps.map((st) => `<button class="primary" data-act="bid" data-step="${st}">+${fmt(st)}</button>`).join("")}</div>
+          <div class="bidbtns">${a.price > 0 ? `<button class="primary" data-act="bid" data-step="0">${fmt(a.price)} P에 입찰</button>` : ""}${s.steps.map((st) => `<button class="primary" data-act="bid" data-step="${st}">+${fmt(st)}</button>`).join("")}</div>
           <div class="sub" style="margin-top:8px" id="bidInfo"></div>` : ""}
-        <div class="bidhist" id="bidHist"></div>`;
+        </div><div class="bidhist" id="bidHist"></div></div>`;
     }
-    $("bidderLine").innerHTML = a.bidder ? `최고 입찰: <b style="color:var(--text)">${esc(a.bidderName)}</b>` : "아직 입찰이 없습니다";
+    $("bidderLine").innerHTML = a.bidder ? `최고 입찰: <b style="color:var(--text)">${esc(a.bidderName)}</b>` : (a.price > 0 ? "최저가부터 시작합니다" : "아직 입찰이 없습니다");
     countTo(pkey, a.price, 550);
     const hist = a.history ? Object.values(a.history) : [];
     if (ev.bid) markFx(`hist_${a.nonce}_${hist.length}`, 450);
@@ -1316,15 +1450,71 @@ function renderBidPanel(s, a, items, myRole, ev = {}) {
   const waiting = items.filter((i) => i.status === "waiting").length;
   const unsold = items.filter((i) => i.status === "unsold").length;
   let msg;
-  if (waiting > 0) msg = `다음 카드를 기다리는 중... (남은 매물 ${waiting}명)`;
+  if (waiting > 0) msg = s.orderOpen
+    ? `다음 매물: ${items.find((i) => i.status === "waiting").name} (남은 매물 ${waiting}명)`
+    : `다음 카드를 기다리는 중... (남은 매물 ${waiting}명)`;
   else if (unsold > 0) msg = `남은 매물이 없습니다. 유찰된 ${unsold}명은 진행자가 재경매로 올릴 수 있습니다.`;
   else msg = "모든 경매가 끝났습니다.";
   panel.innerHTML = `
-    ${lr ? `<div class="result">${lr.result === "sold"
+    ${lr ? `<div class="result" style="max-width:520px">${lr.result === "sold"
       ? `<b>${esc(lr.name)}</b> → <b style="color:var(--accent)">${esc(lr.winnerName)}</b> 팀장<br>${fmt(lr.price)} P에 낙찰`
-      : `<b>${esc(lr.name)}</b> 유찰`}</div>` : ""}
+      : `<b>${esc(lr.name)}</b> 유찰`}
+      ${lr.bids ? `<div class="sub">${Object.values(lr.bids).reverse().map((b) => `${esc(b.n)} ${fmt(b.p)}`).join(" · ")}</div>` : ""}</div>` : ""}
     <div class="sub">${msg}</div>
     ${isFinished(room) ? `<div style="margin-top:12px"><button class="primary" data-act="final">최종 결과 보기</button></div>` : ""}`;
+}
+
+// 블라인드 입찰 패널: 회차(key)나 공개 여부가 바뀔 때만 새로 그림 (입력 중인 금액이 지워지지 않게)
+function renderBlindPanel(panel, a, s, myRole, info) {
+  const mode = a.key + (a.bidsAt ? "/open" : "");
+  if (panel.dataset.nonce !== mode) {
+    panel.dataset.nonce = mode;
+    panel.innerHTML = `<div class="bidgrid"><div>
+      ${info}
+      <div class="sub">${a.tied ? "동점 재입찰 · 이 금액 이상" : "블라인드 입찰 · 최저가"}</div>
+      <div><span class="price">${fmt(blindMin(a))} P</span></div>
+      <div class="timerbar" id="timerBar"><div id="timerFill"></div></div>
+      <div class="timertext" id="timerText"></div>
+      ${myRole === "captain" && !a.bidsAt ? `
+        <div class="blindform">
+          <div class="amt"><button data-act="blindstep" data-step="-10" aria-label="10 내리기">−10</button>
+            <input id="blindAmt" type="number" inputmode="numeric" min="${blindMin(a)}" step="${BID_UNIT}" value="${blindMin(a)}" aria-label="입찰 금액">
+            <button data-act="blindstep" data-step="10" aria-label="10 올리기">+10</button></div>
+          <div class="go"><button class="primary" data-act="blindbid">이 금액으로 제출</button>${a.tied ? "" : `<button data-act="blindpass">패스</button>`}</div>
+        </div>
+        <div class="msg" id="bidInfo" style="margin-top:8px"></div>
+        <div class="msg" id="blindMsg" style="margin-top:8px"></div>` : ""}
+      </div><div class="bidhist" id="bidHist"></div></div>`;
+    const inp = $("blindAmt");
+    if (inp) {
+      inp.onkeydown = (e) => { if (e.key === "Enter") blindBid(Number(inp.value)); };
+      // 새로고침해도 내가 낸 금액을 다시 보여줌
+      if (myBlind[a.key] === undefined && (a.submitted || {})[uid]) {
+        get(ref(db, `blind/${roomId}/${a.key}/${uid}`)).then((sn) => {
+          if (!sn.exists() || !$("blindMsg")) return;
+          myBlind[a.key] = sn.val();
+          if (sn.val()) $("blindAmt").value = sn.val();
+          setMsg((sn.val() ? `${fmt(sn.val())} P 제출 완료` : "패스했습니다") + " · 마감 전까지 바꿀 수 있습니다.", "ok", "blindMsg");
+        }).catch(() => {});
+      }
+    }
+  }
+  const box = $("bidHist");
+  if (!a.bidsAt) {
+    const el = blindEligible(a, s), sub = a.submitted || {};
+    box.innerHTML = `<div class="sub">제출 현황</div><div style="font-size:26px;font-weight:800;margin:2px 0 8px">${el.filter((c) => sub[c]).length} / ${el.length}</div>
+      <div class="sub">금액은 마감 뒤에 한꺼번에 공개됩니다.${a.tied ? " 다시 내지 않으면 처음 금액이 유지됩니다." : ""}</div>`;
+    return;
+  }
+  const bids = a.bids ? Object.values(a.bids) : [];
+  if (!bids.length) { box.innerHTML = `<div class="sub">입찰한 팀장이 없습니다.</div>`; return; }
+  const wait = (ms) => `${Math.round(a.bidsAt + ms - now())}ms`; // 음수면 이미 지난 연출
+  const doneAt = 600 + bids.length * ROW_MS;
+  const win = a.tie ? null : blindWinner(a).u;
+  box.innerHTML = bids.map((b, i) => {
+    const hit = a.tie ? a.tie[b.u] : b.u === win;
+    return `<div class="brow${hit ? " win" : ""}" style="animation-delay:${wait(600 + i * ROW_MS)}${hit ? "," + wait(doneAt) : ""}"><span>${esc(b.n)}</span><b>${fmt(b.p)} P</b></div>`;
+  }).reverse().join("") + (a.tie || a.drawn ? `<div class="bnote" style="animation-delay:${wait(doneAt)}">${a.tie ? "동점! 곧 재입찰합니다" : `동점 추첨 → ${esc(blindWinner(a).n)}`}</div>` : "");
 }
 
 // ===== 0.2초마다: 타이머·버튼, 진행자는 낙찰 확정 =====
@@ -1338,14 +1528,14 @@ function tick() {
   const reveal = !paused && t < a.revealUntil;
   const remain = paused ? (a.remainMs || 0) : Math.max(0, a.endsAt - t);
   const open = !paused && t <= a.endsAt + GRACE_MS; // 화면은 0초여도 여유 시간까지는 입찰 가능
-  const pb = document.querySelector('[data-act="pause"]');
-  if (pb) pb.disabled = reveal;
+  document.querySelectorAll('[data-act="pause"], [data-act="blindopen"]').forEach((b) => { b.disabled = reveal || !!a.bidsAt || paused; });
+  $("itemInfo")?.classList.toggle("on", !reveal); // 카드가 뒤집히기 전에는 정보를 숨김
 
   const tt = $("timerText");
   if (tt) {
-    tt.textContent = paused ? "일시정지됨" : reveal ? "카드 공개 중..." : remain > 0 ? Math.ceil(remain / 1000) + "초"
+    tt.textContent = a.bidsAt ? "입찰가 공개" : paused ? "일시정지됨" : reveal ? "카드 공개 중..." : remain > 0 ? Math.ceil(remain / 1000) + "초"
       : open ? "0초" : room.hostOnline === false ? "마감 · 진행자 연결 대기 중" : "마감";
-    tt.className = "timertext" + (paused ? " paused" : !reveal && open && remain <= 5000 ? " hot" : "");
+    tt.className = "timertext" + (paused ? " paused" : !reveal && open && !a.bidsAt && remain <= 5000 ? " hot" : "");
   }
   $("timerBar")?.classList.toggle("hot", !paused && !reveal && remain > 0 && remain <= 5000);
   if (!paused && !reveal && remain > 0 && remain <= 5000) {
@@ -1361,23 +1551,38 @@ function tick() {
     document.querySelectorAll('[data-act="bid"]').forEach((b) => {
       const step = Number(b.dataset.step);
       b.disabled = reveal || !open || a.bidder === uid || full || a.price + step > me.points;
+      if (step === 0) b.hidden = !!a.bidder;
     });
+    document.querySelectorAll(".blindform button, .blindform input").forEach((b) => { b.disabled = reveal || !open || !canBlind(uid, me, a, s); });
     const info = $("bidInfo");
     if (info) {
       info.textContent = full ? "팀이 가득 찼습니다."
+        : a.blind ? (a.tied && !a.tied[uid] ? "동점인 팀장들만 다시 입찰합니다." : me.points < blindMin(a) ? "포인트가 최저가보다 적어 입찰할 수 없습니다." : "")
         : a.bidder === uid ? "내가 최고 입찰자입니다."
         : `내 포인트 ${fmt(me.points)} P · 팀원 ${me.teamCount || 0}/${s.teamSize}`;
     }
   }
 
-  if (room.host === uid && !paused && t > a.endsAt + GRACE_MS + 1000) {
-    const key = a.nonce + ":" + a.endsAt;
-    if (finalizingKey !== key) {
-      finalizingKey = key;
-      finalize(a).catch((e) => console.error(e));
-      setTimeout(() => { if (finalizingKey === key) finalizingKey = null; }, 3000);
-    }
+  // 공개 연출: 한 줄 나올 때마다 동전 소리
+  if (a.bids) {
+    const n = Math.min(Object.values(a.bids).length, Math.floor((t - a.bidsAt - 600) / ROW_MS) + 1);
+    if (n > 0 && lastRow !== a.key + n) { lastRow = a.key + n; playSfx("coin", true); }
   }
+
+  if (room.host !== uid || paused) return;
+  const closed = t > a.endsAt + GRACE_MS + 1000;
+  if (!a.blind) { if (closed) hostOnce(a.nonce + ":" + a.endsAt, () => finalize(a)); }
+  else if (a.bidsAt) { if (t > a.bidsAt + blindShowMs(a)) hostOnce(a.key + ":end", () => (a.tie ? startTie(a) : finalize(a))); }
+  else if (closed) hostOnce(a.key + ":open", () => openBids(a));
+  else if (!reveal && open && blindEligible(a, s).every((cid) => (a.submitted || {})[cid])) hostOnce(a.key + ":close", closeBlind); // 모두 냈으면 바로 마감
+}
+let lastRow = null;
+// 진행자 처리가 겹쳐 실행되지 않게 하고, 실패하면 3초 뒤 다시 시도
+function hostOnce(key, fn) {
+  if (finalizingKey === key) return;
+  finalizingKey = key;
+  fn().catch((e) => console.error(e));
+  setTimeout(() => { if (finalizingKey === key) finalizingKey = null; }, 3000);
 }
 setInterval(tick, 200);
 
@@ -1419,6 +1624,7 @@ setInterval(cueTick, 40);
 
 // ===== 진행자 동작 =====
 async function finalize(a) {
+  if (a.blind) { const w = blindWinner(a); a = { ...a, bidder: w?.u || "", price: w?.p || 0 }; }
   const it = (room.items || {})[a.itemId];
   if (!it) return;
   const base = `rooms/${roomId}`;
@@ -1438,7 +1644,7 @@ async function finalize(a) {
     up[`${base}/items/${a.itemId}/status`] = "unsold";
     res = { result: "unsold", itemId: a.itemId, name: it.name };
   }
-  up[`${base}/auction`] = { phase: "idle", lastResult: res };
+  up[`${base}/auction`] = { phase: "idle", lastResult: a.bids ? { ...res, bids: a.bids } : res };
   up[`${base}/log/${logKey}`] = res;
   await update(ref(db), up);
 }
@@ -1448,18 +1654,27 @@ async function hostDraw() {
   if (!waiting.length) return setMsg("남은 매물이 없습니다.", "err", "hmsg");
   if (room.auction && room.auction.phase === "bidding") return;
   const s = cfg(room.settings);
-  const [itemId] = waiting[Math.floor(Math.random() * waiting.length)];
+  const [itemId, it] = s.orderOpen ? waiting.sort(byOrder)[0] : waiting[Math.floor(Math.random() * waiting.length)];
   const t = now();
-  await set(ref(db, `rooms/${roomId}/auction`), {
-    phase: "bidding", itemId, price: s.startPrice, bidder: "", bidderName: "",
+  const auction = {
+    phase: "bidding", itemId, price: minOf(it, s), bidder: "", bidderName: "",
     revealUntil: t + REVEAL_MS, endsAt: t + REVEAL_MS + s.timerSec * 1000, nonce: t,
+  };
+  if (!s.blind) return set(ref(db, `rooms/${roomId}/auction`), auction);
+  await update(ref(db), {
+    [`rooms/${roomId}/auction`]: { ...auction, blind: true, key: `k${t}_1` },
+    [`blind/${roomId}`]: null, // 지난 매물의 입찰 금액 정리
   });
 }
 
 async function hostRequeue() {
   const up = {};
-  Object.entries(room.items || {}).forEach(([id, v]) => {
-    if (v.status === "unsold") up[`rooms/${roomId}/items/${id}/status`] = "waiting";
+  const all = Object.entries(room.items || {}).sort(byOrder);
+  let ord = Math.max(0, ...all.map(ordOf));
+  all.forEach(([id, v]) => {
+    if (v.status !== "unsold") return;
+    up[`rooms/${roomId}/items/${id}/status`] = "waiting";
+    up[`rooms/${roomId}/items/${id}/ord`] = ++ord; // 재경매 매물은 남은 순서의 맨 뒤로
   });
   if (Object.keys(up).length) await update(ref(db), up);
 }
@@ -1501,10 +1716,75 @@ async function hostKick(cid) {
   });
 }
 
+// ===== 블라인드 경매 =====
+// 금액은 rooms 밖의 blind/ 에 저장: 보안 규칙상 본인과 진행자 브라우저만 읽을 수 있음
+const BID_UNIT = 10;
+const ROW_MS = 700; // 공개할 때 한 줄씩 나타나는 간격
+const blindMin = (a) => Math.max(BID_UNIT, Math.ceil(a.price / BID_UNIT) * BID_UNIT);
+const canBlind = (cid, c, a, s) => (c.teamCount || 0) < s.teamSize && c.points >= blindMin(a) && (!a.tied || !!a.tied[cid]);
+const blindEligible = (a, s) => Object.entries(room.captains || {}).filter(([cid, c]) => canBlind(cid, c, a, s)).map(([cid]) => cid);
+const blindWinner = (a) => { const b = a.bids ? Object.values(a.bids) : []; return a.drawn ? b.find((x) => x.u === a.drawn) : b[b.length - 1]; };
+const blindShowMs = (a) => (a.bids ? 600 + Object.values(a.bids).length * ROW_MS + (a.tie || a.drawn ? 3000 : 1600) : 0);
+const myBlind = {}; // 회차 key → 내가 낸 금액
+
+// 진행자: 마감되면 금액을 모아 공개 (낮은 금액부터 정렬)
+async function openBids(a) {
+  const s = cfg(room.settings), caps = room.captains || {};
+  const amounts = (await get(ref(db, `blind/${roomId}/${a.key}`))).val() || {};
+  const bids = blindEligible(a, s)
+    // 재입찰에서 안 낸 팀장은 처음에 낸 금액 그대로
+    .map((u) => ({ u, n: caps[u].name, p: amounts[u] || (a.tied ? a.price : 0) }))
+    .filter((b) => b.p >= blindMin(a) && b.p <= caps[b.u].points)
+    .sort((x, y) => x.p - y.p);
+  const up = { bidsAt: now() };
+  if (bids.length) {
+    up.bids = bids;
+    const top = bids[bids.length - 1].p;
+    const same = bids.filter((b) => b.p === top);
+    if (same.length > 1) {
+      // 동점: 재입찰 1번 → 그래도 같거나 아무도 더 올릴 수 없으면 추첨
+      if (!a.tied && same.some((b) => caps[b.u].points >= top + BID_UNIT)) up.tie = Object.fromEntries(same.map((b) => [b.u, true]));
+      else up.drawn = same[Math.floor(Math.random() * same.length)].u;
+    }
+  }
+  await update(ref(db, `rooms/${roomId}/auction`), up);
+}
+async function startTie(a) {
+  const s = cfg(room.settings), bids = Object.values(a.bids);
+  await update(ref(db, `rooms/${roomId}/auction`), {
+    key: `k${a.nonce}_2`, tied: a.tie, price: bids[bids.length - 1].p, endsAt: now() + s.timerSec * 1000,
+    tie: null, bids: null, bidsAt: null, submitted: null,
+  });
+}
+// 더 이상 입찰을 받지 않음 (1초 뒤 공개)
+const closeBlind = () => update(ref(db, `rooms/${roomId}/auction`), { endsAt: now() - GRACE_MS });
+
+// 팀장: 금액 제출 (0 = 패스)
+async function blindBid(amount) {
+  const a = room.auction, me = (room.captains || {})[uid];
+  if (!me || !a || !a.blind) return;
+  if (amount !== 0) {
+    if (!(amount >= blindMin(a))) return setMsg(`${fmt(blindMin(a))} P 이상 입력하세요.`, "err", "blindMsg");
+    if (amount % BID_UNIT) return setMsg(`${BID_UNIT} P 단위로 입력하세요.`, "err", "blindMsg");
+    if (amount > me.points) return setMsg(`내 포인트(${fmt(me.points)} P)보다 많습니다.`, "err", "blindMsg");
+  }
+  try {
+    await update(ref(db), {
+      [`blind/${roomId}/${a.key}/${uid}`]: amount,
+      [`rooms/${roomId}/auction/submitted/${uid}`]: true,
+    });
+    myBlind[a.key] = amount;
+    setMsg((amount ? `${fmt(amount)} P 제출 완료` : "패스했습니다") + " · 마감 전까지 바꿀 수 있습니다.", "ok", "blindMsg");
+  } catch (e) {
+    console.error(e);
+    setMsg("제출하지 못했습니다. 이미 마감되었을 수 있습니다.", "err", "blindMsg");
+  }
+}
+
 // ===== 일시정지 / 재개 =====
 async function hostPause() {
   const a = room.auction;
-  if (!a || a.phase !== "bidding" || a.paused || now() < a.revealUntil) return;
+  if (!a || a.phase !== "bidding" || a.paused || a.bidsAt || now() < a.revealUntil) return;
   await update(ref(db), {
     [`rooms/${roomId}/auction/paused`]: true,
     [`rooms/${roomId}/auction/remainMs`]: Math.max(0, a.endsAt - now()),
@@ -1556,7 +1836,7 @@ async function assignItems(list, how) {
   for (const { itemId, cid } of list) {
     const it = room.items[itemId], c = caps[cid];
     if (!it || !c) continue;
-    const price = Math.max(0, Math.min(cfg(room.settings).startPrice, c.points));
+    const price = Math.max(0, Math.min(minOf(it, cfg(room.settings)), c.points));
     c.points -= price;
     c.teamCount = (c.teamCount || 0) + 1;
     touched.add(cid);
@@ -1617,7 +1897,7 @@ async function hostRandomAssign() {
   const total = Object.values(slots).reduce((x, y) => x + y, 0);
   if (!unsold.length) return;
   if (!total) return alert("빈 자리가 있는 팀이 없습니다.");
-  if (!confirm(`유찰된 ${unsold.length}명을 빈 자리가 있는 팀에 무작위로 배정할까요?${unsold.length > total ? `\n(빈 자리가 ${total}개라 ${unsold.length - total}명은 남습니다)` : ""}\n배정 가격은 시작가(${fmt(s.startPrice)} P)입니다.`)) return;
+  if (!confirm(`유찰된 ${unsold.length}명을 빈 자리가 있는 팀에 무작위로 배정할까요?${unsold.length > total ? `\n(빈 자리가 ${total}개라 ${unsold.length - total}명은 남습니다)` : ""}\n배정 가격은 매물별 최저가입니다(포인트가 모자라면 남은 만큼만).`)) return;
   const list = [];
   for (const itemId of unsold) {
     const cands = Object.keys(slots).filter((c) => slots[c] > 0);
@@ -1630,10 +1910,10 @@ async function hostRandomAssign() {
 }
 
 // ===== 설정 수정 =====
-function itemLine(v) { return [v.name, v.tier || "", v.pref || "", v.intro || ""].join(" | ").replace(/( \| )+$/, ""); }
+function itemLine(v) { return [v.name, v.tier || "", v.pref || "", v.intro || "", v.min ?? ""].join(" | ").replace(/( \| )+$/, ""); }
 function showSettings() {
   const s = cfg(room.settings);
-  const items = Object.entries(room.items || {}).sort((x, y) => (x[0] < y[0] ? -1 : 1));
+  const items = Object.entries(room.items || {}).sort(byOrder);
   const editable = items.filter(([, v]) => v.status !== "sold");
   const soldCount = items.length - editable.length;
   const capLines = (room.settings.captainInfo ? Object.values(room.settings.captainInfo) : [])
@@ -1652,16 +1932,19 @@ function showSettings() {
       </div>
       <div class="row">
         <div><label>제한시간 (초)</label><input id="eTimer" type="number" min="5" max="120" value="${s.timerSec}"></div>
-        <div><label>시작가</label><input id="eStartPrice" type="number" min="0" value="${s.startPrice}"></div>
+        <div><label>공통 시작가</label><input id="eStartPrice" type="number" min="0" step="10" value="${s.startPrice}"></div>
       </div>
-      <label>입찰 단위 버튼 3개</label>
-      <div class="row">${s.steps.map((v, i) => `<input id="eStep${i}" type="number" min="1" value="${v}">`).join("")}</div>
+      ${ruleFields("e", s)}
+      <div id="eSteps"><label>입찰 단위 버튼 3개</label>
+      <div class="row">${s.steps.map((v, i) => `<input id="eStep${i}" type="number" min="1" value="${v}">`).join("")}</div></div>
       <label>팀장 정보 (닉네임 | 티어 | 시작 포인트)</label>
       <textarea id="eCapInfo" style="min-height:80px">${esc(capLines)}</textarea>
       <div class="sub" style="margin-top:4px">이미 입장한 팀장의 포인트는 바뀌지 않습니다. 팀장 카드의 '포인트 수정'을 쓰세요.</div>
-      <label>매물 목록 (닉네임 | 티어 | 선호실험체 | 자기소개)</label>
+      <label>매물 목록 (닉네임 | 티어 | 선호실험체 | 자기소개 | 최저가)</label>
       <textarea id="eItems" style="min-height:200px">${esc(editable.map(([, v]) => itemLine(v)).join("\n"))}</textarea>
       <div class="sub" style="margin-top:4px">대기·유찰 매물만 보입니다. 줄을 지우면 매물에서 빠지고, 새 줄은 대기 상태로 추가됩니다.${soldCount ? ` 낙찰된 ${soldCount}명은 여기서 고칠 수 없습니다(최근 결과의 '되돌리기'를 쓰세요).` : ""}</div>
+      <label>매물별 최저가 (비워 두면 공통 시작가)</label>
+      <div id="eMins" class="mins"></div>
       <div class="row" style="margin-top:14px"><button data-close>취소</button><button class="primary" data-save>저장</button></div>
       <div class="msg" id="eMsg"></div>
     </div>`;
@@ -1673,6 +1956,7 @@ function showSettings() {
     }
   });
   document.body.appendChild(m);
+  wireFields("e");
 }
 async function saveSettings() {
   if ((room.auction || {}).phase === "bidding") { setMsg("경매 진행 중에는 수정할 수 없습니다.", "err", "eMsg"); return false; }
@@ -1695,13 +1979,16 @@ async function saveSettings() {
   if (busy.length) return err(`${busy.join(", ")}번 자리에 팀장이 있어 팀장 수를 줄일 수 없습니다. 먼저 내보내세요.`);
 
   const base = `rooms/${roomId}`;
+  const blind = $("eBlind").checked;
+  const parsed = Object.values(parseItems($("eItems").value));
+  const orderOpen = applyOrder("e", parsed);
   const captainInfo = $("eCapInfo").value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
     const pp = (l.includes("\t") ? l.split("\t") : l.split("|")).map((x) => x.trim());
     const pts = parseInt(pp[2], 10);
     return { name: pp[0].slice(0, 20), tier: (pp[1] || "").slice(0, 20), points: pts >= 0 ? pts : -1 };
   }).filter((x) => x.name && x.name !== "닉네임");
   const up = {
-    [`${base}/settings`]: { ...room.settings, title, captainCount, startPoints, teamSize, timerSec, startPrice, steps, captainInfo },
+    [`${base}/settings`]: { ...room.settings, title, captainCount, startPoints, teamSize, timerSec, startPrice, steps, captainInfo, blind, orderOpen },
     [`hostRooms/${uid}/${roomId}/title`]: title,
   };
   // 자리 수 조정
@@ -1715,7 +2002,7 @@ async function saveSettings() {
   const soldNames = new Set(Object.values(all).filter((x) => x.status === "sold").map((x) => normName(x.name)));
   let next = Math.max(0, ...Object.keys(all).map((k) => parseInt(k.slice(1), 10) || 0)) + 1;
   const keep = new Set();
-  for (const it of Object.values(parseItems($("eItems").value))) {
+  for (const it of parsed) {
     const nk = normName(it.name);
     if (soldNames.has(nk)) continue; // 이미 낙찰된 사람은 건너뜀
     const oldId = byName[nk];
@@ -1743,7 +2030,7 @@ async function bid(step) {
       if (!cur || cur.phase !== "bidding") return;
       const t = now();
       if (cur.paused || t < cur.revealUntil || t > cur.endsAt + GRACE_MS) return;
-      if (cur.bidder === uid) return;
+      if (cur.bidder === uid || (step === 0 && cur.bidder)) return;
       const np = cur.price + step;
       if (np > me.points || (me.teamCount || 0) >= s.teamSize) return;
       cur.price = np;
@@ -1774,6 +2061,10 @@ $app.addEventListener("click", async (e) => {
     else if (act === "requeue") await hostRequeue();
     else if (act === "cancel") await hostCancel();
     else if (act === "bid") await bid(Number(b.dataset.step));
+    else if (act === "blindbid") await blindBid(Number($("blindAmt").value));
+    else if (act === "blindpass") await blindBid(0);
+    else if (act === "blindstep") { const i = $("blindAmt"); i.value = Math.min(room.captains[uid].points, Math.max(blindMin(room.auction), (Number(i.value) || 0) + Number(b.dataset.step))); }
+    else if (act === "blindopen") await closeBlind();
     else if (act === "pts") await hostEditPoints(b.dataset.uid);
     else if (act === "kick") await hostKick(b.dataset.uid);
     else if (act === "final") showFinal();
